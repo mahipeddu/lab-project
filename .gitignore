@@ -1,1 +1,7 @@
 colorado_subset_100mb/
+colorado_subset_100mb
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+google_key.txt
+results/*.log

@@ -1,0 +1,5 @@
+scenario,world,validate_first,runs,aborted,agent_wells,llm_calls,tokens,llm_seconds,wrong_delivered,gp_mae_ft,gp_ci
+A,clean,False,20,0.0,44.0,0.0,44.0,0.0,1.0,1489.055,0.833
+B,clean,True,20,0.15,38.15,0.0,38.15,0.0,0.85,1489.055,0.833
+C,20% faulty,False,20,0.0,44.0,0.0,44.0,0.0,9.65,1500.673,0.847
+D,20% faulty,True,20,0.7,16.7,0.0,16.7,0.0,2.85,1486.66,0.848

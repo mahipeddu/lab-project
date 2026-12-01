@@ -1,0 +1,6 @@
+{
+ "model": "Qwen3-4B-Instruct-2507",
+ "episodes": 264,
+ "population_planted": 43,
+ "population_all_errors": 44
+}

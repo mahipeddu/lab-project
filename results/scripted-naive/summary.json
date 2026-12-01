@@ -1,0 +1,6 @@
+{
+ "model": "scripted-naive",
+ "episodes": 264,
+ "population_planted": 43,
+ "population_all_errors": 44
+}

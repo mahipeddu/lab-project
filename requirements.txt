@@ -1,0 +1,9 @@
+numpy>=2.0
+pandas>=2.2
+pyarrow>=15
+scikit-learn>=1.5
+scipy>=1.13
+matplotlib>=3.8
+# only for the in-process backend (TransformersBackend); not needed with Ollama / llama.cpp / vLLM
+torch>=2.7
+transformers>=4.56

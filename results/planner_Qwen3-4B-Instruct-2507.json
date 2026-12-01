@@ -1,0 +1,193 @@
+{
+ "plan": {
+  "sampling_strategy": "anomaly",
+  "sample_size": 5,
+  "per_well_steps": [
+   "get_well_header",
+   "get_curve_summary",
+   "get_depth_summary",
+   "harmonize_well",
+   "get_marker_picks",
+   "submit_well"
+  ],
+  "rationale": "The workflow now includes all necessary inspection steps before harmonization: first retrieving the well header, then summarizing the curves and depth data to inspect units, null codes, and mnemonics. This ensures that any inconsistencies or missing values are properly identified and documented before harmonization occurs. The harmonization step follows these inspections to guarantee accurate and consistent data transformation. The anomaly-based sampling strategy targets the 8 flagged wells with potential issues, maximizing the likelihood of detecting problems such as unit mismatches, null values, or incorrect mnemonics. With a sample size of 5, we stay within the 10-well budget while ensuring comprehensive validation of the worker agent's data processing pipeline."
+ },
+ "accepted": true,
+ "attempts": [
+  {
+   "plan": {
+    "sampling_strategy": "anomaly",
+    "sample_size": 5,
+    "per_well_steps": [
+     "get_well_header",
+     "get_curve_summary",
+     "get_depth_summary",
+     "get_marker_picks",
+     "harmonize_well",
+     "submit_well"
+    ],
+    "rationale": "The dataset has 8 wells flagged by cheap checks, indicating potential anomalies. Sampling from these anomalous wells ensures that critical issues like inconsistent headers, missing or invalid data, or erroneous marker picks are detected early. Using an anomaly-based strategy maximizes the chance of uncovering problematic wells with minimal LLM cost, given the budget of 10 wells. A sample size of 5 provides sufficient coverage to validate the worker's performance on problematic cases without exceeding the budget. The per-well steps follow a logical workflow: first inspect the header and curves, then summarize depth and marker picks, harmonize the well data, and finally submit for validation."
+   },
+   "checks": [
+    {
+     "check": "tool_calls",
+     "category": "tool availability and argument validity",
+     "status": "pass",
+     "blocking": false,
+     "detail": "all planned tools exist"
+    },
+    {
+     "check": "schema",
+     "category": "schema and metadata consistency",
+     "status": "fail",
+     "blocking": true,
+     "detail": "required order ['get_well_header', 'harmonize_well', 'get_marker_picks', 'submit_well']: violated"
+    },
+    {
+     "check": "depth_unit",
+     "category": "measurement units and unit conversions",
+     "status": "pass",
+     "blocking": false,
+     "detail": "data inspected before harmonize_well: ['get_curve_summary', 'get_depth_summary']"
+    },
+    {
+     "check": "regional",
+     "category": "compliance with domain rules",
+     "status": "pass",
+     "blocking": false,
+     "detail": "strategy='anomaly' size=5 (budget 10 of 44 wells)"
+    }
+   ],
+   "accepted": false
+  },
+  {
+   "plan": {
+    "sampling_strategy": "anomaly",
+    "sample_size": 5,
+    "per_well_steps": [
+     "get_well_header",
+     "harmonize_well",
+     "get_marker_picks",
+     "submit_well"
+    ],
+    "rationale": "The previous plan violated the required order of operations, which must be followed to ensure data consistency. The corrected workflow first retrieves the well header, harmonizes the data before proceeding to marker picks, and finally submits the well for validation. This order ensures that any data inconsistencies or missing values are resolved before marker picks are analyzed. The anomaly-based sampling strategy remains optimal as it targets the 8 flagged wells with potential issues, maximizing the chance of detecting problems early. With a sample size of 5, we stay within the 10-well budget while ensuring robust validation of the worker agent's logic and data handling."
+   },
+   "checks": [
+    {
+     "check": "tool_calls",
+     "category": "tool availability and argument validity",
+     "status": "pass",
+     "blocking": false,
+     "detail": "all planned tools exist"
+    },
+    {
+     "check": "schema",
+     "category": "schema and metadata consistency",
+     "status": "pass",
+     "blocking": false,
+     "detail": "required order ['get_well_header', 'harmonize_well', 'get_marker_picks', 'submit_well']: ok"
+    },
+    {
+     "check": "depth_unit",
+     "category": "measurement units and unit conversions",
+     "status": "fail",
+     "blocking": true,
+     "detail": "no inspection step (['get_curve_summary', 'get_depth_summary']) before harmonize_well: unit, null codes and mnemonics would be guessed"
+    },
+    {
+     "check": "regional",
+     "category": "compliance with domain rules",
+     "status": "pass",
+     "blocking": false,
+     "detail": "strategy='anomaly' size=5 (budget 10 of 44 wells)"
+    }
+   ],
+   "accepted": false
+  },
+  {
+   "plan": {
+    "sampling_strategy": "anomaly",
+    "sample_size": 5,
+    "per_well_steps": [
+     "get_well_header",
+     "get_curve_summary",
+     "get_depth_summary",
+     "harmonize_well",
+     "get_marker_picks",
+     "submit_well"
+    ],
+    "rationale": "The workflow now includes all necessary inspection steps before harmonization: first retrieving the well header, then summarizing the curves and depth data to inspect units, null codes, and mnemonics. This ensures that any inconsistencies or missing values are properly identified and documented before harmonization occurs. The harmonization step follows these inspections to guarantee accurate and consistent data transformation. The anomaly-based sampling strategy targets the 8 flagged wells with potential issues, maximizing the likelihood of detecting problems such as unit mismatches, null values, or incorrect mnemonics. With a sample size of 5, we stay within the 10-well budget while ensuring comprehensive validation of the worker agent's data processing pipeline."
+   },
+   "checks": [
+    {
+     "check": "tool_calls",
+     "category": "tool availability and argument validity",
+     "status": "pass",
+     "blocking": false,
+     "detail": "all planned tools exist"
+    },
+    {
+     "check": "schema",
+     "category": "schema and metadata consistency",
+     "status": "pass",
+     "blocking": false,
+     "detail": "required order ['get_well_header', 'harmonize_well', 'get_marker_picks', 'submit_well']: ok"
+    },
+    {
+     "check": "depth_unit",
+     "category": "measurement units and unit conversions",
+     "status": "pass",
+     "blocking": false,
+     "detail": "data inspected before harmonize_well: ['get_curve_summary', 'get_depth_summary']"
+    },
+    {
+     "check": "regional",
+     "category": "compliance with domain rules",
+     "status": "pass",
+     "blocking": false,
+     "detail": "strategy='anomaly' size=5 (budget 10 of 44 wells)"
+    }
+   ],
+   "accepted": true
+  }
+ ],
+ "n_llm_calls": 3,
+ "n_tool_calls": 3,
+ "prompt_tokens": 2807,
+ "completion_tokens": 606,
+ "llm_seconds": 8.807853405829519,
+ "termination": "submitted",
+ "n_nudges": 0,
+ "n_format_repairs": 0,
+ "plan_checks": [
+  {
+   "check": "tool_calls",
+   "category": "tool availability and argument validity",
+   "status": "pass",
+   "blocking": false,
+   "detail": "all planned tools exist"
+  },
+  {
+   "check": "schema",
+   "category": "schema and metadata consistency",
+   "status": "pass",
+   "blocking": false,
+   "detail": "required order ['get_well_header', 'harmonize_well', 'get_marker_picks', 'submit_well']: ok"
+  },
+  {
+   "check": "depth_unit",
+   "category": "measurement units and unit conversions",
+   "status": "pass",
+   "blocking": false,
+   "detail": "data inspected before harmonize_well: ['get_curve_summary', 'get_depth_summary']"
+  },
+  {
+   "check": "regional",
+   "category": "compliance with domain rules",
+   "status": "pass",
+   "blocking": false,
+   "detail": "strategy='anomaly' size=5 (budget 10 of 44 wells)"
+  }
+ ],
+ "model": "Qwen3-4B-Instruct-2507"
+}
