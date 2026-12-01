@@ -1,4 +1,8 @@
-"""The five sampling strategies of the project brief, plus the theory baseline.
+"""The five sampling strategies of the project brief (plus "mixed"), and the theory baseline.
+
+The order of the returned wells is the order in which the agent processes them, which matters when the run stops at the
+first failure: anomaly and mixed process the riskiest wells first; random, stratified, systematic and boundary process
+their chosen wells in random order (their rule decides *which* wells, not *when*).
 
 All samplers share one signature ``sampler(rng, n, ctx, score) -> indices``
 where ``ctx`` is a :class:`SamplingContext` built from the cheap profiles of
@@ -59,7 +63,8 @@ def sample_stratified(rng, n, ctx, score):
     left = n - sum(take.values())
     for s in sorted(quota, key=lambda s: (-(quota[s] - take[s]), rng.random()))[:left]:
         take[s] += 1
-    return np.concatenate([rng.choice(ctx.strata[s], size=take[s], replace=False) for s in ctx.strata if take[s] > 0])
+    S = np.concatenate([rng.choice(ctx.strata[s], size=take[s], replace=False) for s in ctx.strata if take[s] > 0])
+    return rng.permutation(S)                                         # processing order: random, not area by area
 
 
 def sample_systematic(rng, n, ctx, score):
@@ -67,22 +72,27 @@ def sample_systematic(rng, n, ctx, score):
     order = np.argsort(ctx.order_key + rng.random(ctx.N) * 1e-6)
     step = ctx.N / n
     start = rng.random() * step
-    return order[np.minimum((start + step * np.arange(n)).astype(int), ctx.N - 1)]
+    return rng.permutation(order[np.minimum((start + step * np.arange(n)).astype(int), ctx.N - 1)])   # random processing order
 
 
 def sample_boundary(rng, n, ctx, score):
     """Boundary-focused: extremes of location and depth range, taken in turn (random feature order)."""
-    chosen = []
+    chosen, taken = [], np.zeros(ctx.N, bool)
     ends = [(j, sgn) for j in range(ctx.boundary_feats.shape[1]) for sgn in (-1, 1)]
     rng.shuffle(ends)
-    orders = {(j, s): list(np.argsort(s * ctx.boundary_feats[:, j] + rng.random(ctx.N) * 1e-6)[::-1]) for j, s in ends}
+    orders = {(j, s): np.argsort(s * ctx.boundary_feats[:, j] + rng.random(ctx.N) * 1e-6)[::-1] for j, s in ends}
+    ptr = dict.fromkeys(orders, 0)
     while len(chosen) < n:
         for key in ends:
-            cand = next(i for i in orders[key] if i not in chosen)
-            chosen.append(cand)
+            o, p = orders[key], ptr[key]
+            while taken[o[p]]:
+                p += 1
+            ptr[key] = p
+            taken[o[p]] = True
+            chosen.append(o[p])
             if len(chosen) == n:
                 break
-    return np.asarray(chosen)
+    return rng.permutation(np.asarray(chosen))                         # random processing order
 
 
 def sample_anomaly(rng, n, ctx, score):

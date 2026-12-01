@@ -1,0 +1,1067 @@
+{
+ "model": "gpt-oss:20b",
+ "seed": 0,
+ "world": {
+  "0504510170": "none",
+  "0504510711": "curve_swap",
+  "0504510908": "none",
+  "0504511082": "none",
+  "0504511274": "none",
+  "0504512976": "none",
+  "0504513672": "none",
+  "0504514015": "none",
+  "0504514110": "null_sentinel",
+  "0504514196": "none",
+  "0504515903": "none",
+  "0504516376": "none",
+  "0504516867": "none",
+  "0504517557": "none",
+  "0504518637": "none",
+  "0504520095": "none",
+  "0504520577": "none",
+  "0504521755": "none",
+  "0506709282": "none",
+  "0507108340": "none",
+  "0507108918": "unit_mix",
+  "0507708839": "depth_offset",
+  "0507708925": "unit_mix",
+  "0507709086": "none",
+  "0507709676": "none",
+  "0508107455": "none",
+  "0509506152": "none",
+  "0510310380": "none",
+  "0510310441": "bad_zone",
+  "0510310513": "none",
+  "0510310954": "null_sentinel",
+  "0512110950": "none",
+  "0512323940": "bad_zone",
+  "0512325263": "none",
+  "0512331414": "none",
+  "0512332040": "none",
+  "0512332740": "none",
+  "0512333142": "none",
+  "0512343038": "none",
+  "0512509075": "none",
+  "0512509847": "unit_mix",
+  "0512509854": "none",
+  "0512510573": "none",
+  "0512510781": "none"
+ },
+ "summary": [
+  {
+   "run": "C: no check",
+   "stopped": false,
+   "reasons": [],
+   "agent_wells": 44,
+   "llm_calls": 406,
+   "time_used_s": 241.9,
+   "stopwatch_s": 242.5,
+   "wrong_delivered": 7,
+   "time_saved_s": -0.0,
+   "time_saved_pct": -0.0,
+   "replayed_time_used_s": 257.4,
+   "replayed_stopped": false
+  },
+  {
+   "run": "D: mixed 5",
+   "stopped": true,
+   "reasons": [
+    "missing_values"
+   ],
+   "agent_wells": 1,
+   "llm_calls": 11,
+   "time_used_s": 7.9,
+   "stopwatch_s": 8.0,
+   "wrong_delivered": 0,
+   "time_saved_s": 234.0,
+   "time_saved_pct": 96.7,
+   "replayed_time_used_s": 7.9,
+   "replayed_stopped": true
+  },
+  {
+   "run": "D: anomaly 5",
+   "stopped": true,
+   "reasons": [
+    "missing_values"
+   ],
+   "agent_wells": 1,
+   "llm_calls": 11,
+   "time_used_s": 5.9,
+   "stopwatch_s": 5.9,
+   "wrong_delivered": 0,
+   "time_saved_s": 236.0,
+   "time_saved_pct": 97.6,
+   "replayed_time_used_s": 7.9,
+   "replayed_stopped": true
+  },
+  {
+   "run": "D: stratified 5",
+   "stopped": true,
+   "reasons": [
+    "curve_family"
+   ],
+   "agent_wells": 3,
+   "llm_calls": 29,
+   "time_used_s": 16.9,
+   "stopwatch_s": 17.0,
+   "wrong_delivered": 0,
+   "time_saved_s": 225.0,
+   "time_saved_pct": 93.0,
+   "replayed_time_used_s": 15.1,
+   "replayed_stopped": true
+  },
+  {
+   "run": "D: random 5",
+   "stopped": false,
+   "reasons": [],
+   "agent_wells": 44,
+   "llm_calls": 415,
+   "time_used_s": 247.8,
+   "stopwatch_s": 248.0,
+   "wrong_delivered": 8,
+   "time_saved_s": -5.9,
+   "time_saved_pct": -2.4,
+   "replayed_time_used_s": 257.5,
+   "replayed_stopped": false
+  }
+ ],
+ "runs": {
+  "C: no check": {
+   "strategy": "random",
+   "n": 1,
+   "validate_first": false,
+   "sample": [],
+   "gate": {
+    "go": true,
+    "reasons": [],
+    "n_checked": 0,
+    "n_blocked": 0
+   },
+   "profile_seconds": 0.0,
+   "timeline": [
+    {
+     "well_id": "0504510170",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 3.352557073929347,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504510711",
+     "fault": "curve_swap",
+     "phase": "full run",
+     "seconds": 4.643078670022078,
+     "blocked": true,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0504510908",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.920292637892999,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504511082",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.217675777967088,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504511274",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 6.016439464059658,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504512976",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 6.58858046203386,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504513672",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 6.716874241945334,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504514015",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.0904858889989555,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504514110",
+     "fault": "null_sentinel",
+     "phase": "full run",
+     "seconds": 4.489109242102131,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504514196",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 4.22896131395828,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504515903",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.981334251002409,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504516376",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 4.631141510908492,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504516867",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.569955936050974,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504517557",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 6.999354169005528,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504518637",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 3.5584888780722395,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504520095",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 4.659250836004503,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504520577",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 3.4257107339799404,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504521755",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 4.454324608901516,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0506709282",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 7.252292123041116,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0507108340",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 9.070846304064617,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0507108918",
+     "fault": "unit_mix",
+     "phase": "full run",
+     "seconds": 6.966971576912329,
+     "blocked": true,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0507708839",
+     "fault": "depth_offset",
+     "phase": "full run",
+     "seconds": 7.681620289920829,
+     "blocked": false,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0507708925",
+     "fault": "unit_mix",
+     "phase": "full run",
+     "seconds": 5.27642431599088,
+     "blocked": true,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0507709086",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 6.712984176003374,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0507709676",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 3.554196872981265,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0508107455",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.223919707001187,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0509506152",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 6.054739451035857,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0510310380",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 7.043176079983823,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0510310441",
+     "fault": "bad_zone",
+     "phase": "full run",
+     "seconds": 6.405146175995469,
+     "blocked": true,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0510310513",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.609079771908,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0510310954",
+     "fault": "null_sentinel",
+     "phase": "full run",
+     "seconds": 5.070885950000957,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512110950",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 4.8685198839521036,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512323940",
+     "fault": "bad_zone",
+     "phase": "full run",
+     "seconds": 4.231355714960955,
+     "blocked": true,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0512325263",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 3.298424508073367,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512331414",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 4.598854422918521,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512332040",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.355475882999599,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512332740",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.98033247794956,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512333142",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 6.629051988013089,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512343038",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.2528470429824665,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512509075",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.74297417094931,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512509847",
+     "fault": "unit_mix",
+     "phase": "full run",
+     "seconds": 5.68883244600147,
+     "blocked": true,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0512509854",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.090905933990143,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512510573",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.875355251948349,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512510781",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.316451107966714,
+     "blocked": false,
+     "output_wrong": false
+    }
+   ],
+   "live": true,
+   "n_planted": 9,
+   "aborted": false,
+   "cost": {
+    "n_agent_wells": 44,
+    "n_llm_calls": 406,
+    "tokens": 871431,
+    "llm_seconds": 241.1406755419448,
+    "agent_seconds": 241.39527932438068,
+    "n_live": 44
+   },
+   "n_wrong_outputs": 7,
+   "share_wrong_outputs": 0.1590909090909091,
+   "gp_mae_ft": 1415.6272139023558,
+   "gp_ci_coverage": 0.8205128205128205,
+   "gp_n_eval_picks": 78,
+   "gp_n_masked": 0,
+   "gp_n_markers": 39,
+   "downstream_seconds": 0.49669504002667964,
+   "time_used_s": 241.89197436440736,
+   "wall_seconds": 242.5099248799961
+  },
+  "D: mixed 5": {
+   "strategy": "mixed",
+   "n": 5,
+   "validate_first": true,
+   "sample": [
+    "0510310441",
+    "0506709282",
+    "0504510908",
+    "0504521755",
+    "0512325263"
+   ],
+   "gate": {
+    "go": false,
+    "n_checked": 1,
+    "n_blocked": 1,
+    "blocked_share": 1.0,
+    "reasons": [
+     "missing_values"
+    ]
+   },
+   "profile_seconds": 0.09624053002335131,
+   "timeline": [
+    {
+     "well_id": "0510310441",
+     "fault": "bad_zone",
+     "phase": "sample",
+     "seconds": 7.848260654020123,
+     "blocked": true,
+     "output_wrong": true
+    }
+   ],
+   "live": true,
+   "n_planted": 9,
+   "aborted": true,
+   "cost": {
+    "n_agent_wells": 1,
+    "n_llm_calls": 11,
+    "tokens": 25678,
+    "llm_seconds": 7.83869619993493,
+    "agent_seconds": 7.848260654020123,
+    "n_live": 1
+   },
+   "downstream_seconds": 0.0,
+   "time_used_s": 7.9445011840434745,
+   "wall_seconds": 7.954604764003307
+  },
+  "D: anomaly 5": {
+   "strategy": "anomaly",
+   "n": 5,
+   "validate_first": true,
+   "sample": [
+    "0510310441",
+    "0506709282",
+    "0504510908",
+    "0507108918",
+    "0512509847"
+   ],
+   "gate": {
+    "go": false,
+    "n_checked": 1,
+    "n_blocked": 1,
+    "blocked_share": 1.0,
+    "reasons": [
+     "missing_values"
+    ]
+   },
+   "profile_seconds": 0.07727817608974874,
+   "timeline": [
+    {
+     "well_id": "0510310441",
+     "fault": "bad_zone",
+     "phase": "sample",
+     "seconds": 5.818234503036365,
+     "blocked": true,
+     "output_wrong": true
+    }
+   ],
+   "live": true,
+   "n_planted": 9,
+   "aborted": true,
+   "cost": {
+    "n_agent_wells": 1,
+    "n_llm_calls": 11,
+    "tokens": 25313,
+    "llm_seconds": 5.809063136810437,
+    "agent_seconds": 5.818234503036365,
+    "n_live": 1
+   },
+   "downstream_seconds": 0.0,
+   "time_used_s": 5.895512679126114,
+   "wall_seconds": 5.905106183025055
+  },
+  "D: stratified 5": {
+   "strategy": "stratified",
+   "n": 5,
+   "validate_first": true,
+   "sample": [
+    "0512509854",
+    "0504511274",
+    "0504510711",
+    "0504510170",
+    "0512333142"
+   ],
+   "gate": {
+    "go": false,
+    "n_checked": 3,
+    "n_blocked": 1,
+    "blocked_share": 0.3333333333333333,
+    "reasons": [
+     "curve_family"
+    ]
+   },
+   "profile_seconds": 0.07430171989835799,
+   "timeline": [
+    {
+     "well_id": "0512509854",
+     "fault": "none",
+     "phase": "sample",
+     "seconds": 6.01909047504887,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504511274",
+     "fault": "none",
+     "phase": "sample",
+     "seconds": 6.21248102595564,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504510711",
+     "fault": "curve_swap",
+     "phase": "sample",
+     "seconds": 4.63366713700816,
+     "blocked": true,
+     "output_wrong": true
+    }
+   ],
+   "live": true,
+   "n_planted": 9,
+   "aborted": true,
+   "cost": {
+    "n_agent_wells": 3,
+    "n_llm_calls": 29,
+    "tokens": 62538,
+    "llm_seconds": 16.850545279681683,
+    "agent_seconds": 16.86523863801267,
+    "n_live": 3
+   },
+   "downstream_seconds": 0.0,
+   "time_used_s": 16.939540357911028,
+   "wall_seconds": 16.953740432974882
+  },
+  "D: random 5": {
+   "strategy": "random",
+   "n": 5,
+   "validate_first": true,
+   "sample": [
+    "0509506152",
+    "0507708839",
+    "0504516376",
+    "0504517557",
+    "0512331414"
+   ],
+   "gate": {
+    "go": true,
+    "n_checked": 5,
+    "n_blocked": 0,
+    "blocked_share": 0.0,
+    "reasons": []
+   },
+   "profile_seconds": 0.07492259505670518,
+   "timeline": [
+    {
+     "well_id": "0509506152",
+     "fault": "none",
+     "phase": "sample",
+     "seconds": 5.7637517739785835,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0507708839",
+     "fault": "depth_offset",
+     "phase": "sample",
+     "seconds": 7.647973382030614,
+     "blocked": false,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0504516376",
+     "fault": "none",
+     "phase": "sample",
+     "seconds": 4.622208510059863,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504517557",
+     "fault": "none",
+     "phase": "sample",
+     "seconds": 6.983014581957832,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512331414",
+     "fault": "none",
+     "phase": "sample",
+     "seconds": 6.164934678003192,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504510170",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 3.3224997620563954,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504510711",
+     "fault": "curve_swap",
+     "phase": "full run",
+     "seconds": 4.640254299971275,
+     "blocked": true,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0504510908",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.882394472020678,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504511082",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.1878480419982225,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504511274",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.071119147934951,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504512976",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 6.596049494924955,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504513672",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 7.238001443911344,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504514015",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.16961648396682,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504514110",
+     "fault": "null_sentinel",
+     "phase": "full run",
+     "seconds": 6.36589657200966,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504514196",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 4.223096120986156,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504515903",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 7.636449280078523,
+     "blocked": false,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0504516867",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 7.194690178963356,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504518637",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 6.3979637189768255,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504520095",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.5130887479754165,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504520577",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 4.486046306090429,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0504521755",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 4.4206222500652075,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0506709282",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 7.24390407896135,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0507108340",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 4.821404095971957,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0507108918",
+     "fault": "unit_mix",
+     "phase": "full run",
+     "seconds": 7.1626106860348955,
+     "blocked": true,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0507708925",
+     "fault": "unit_mix",
+     "phase": "full run",
+     "seconds": 5.301753191044554,
+     "blocked": true,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0507709086",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 6.715432971948758,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0507709676",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 3.5274503470864147,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0508107455",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.232911412953399,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0510310380",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 7.066066286060959,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0510310441",
+     "fault": "bad_zone",
+     "phase": "full run",
+     "seconds": 5.77821409702301,
+     "blocked": true,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0510310513",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.600234495010227,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0510310954",
+     "fault": "null_sentinel",
+     "phase": "full run",
+     "seconds": 6.348469479009509,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512110950",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 4.868754493072629,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512323940",
+     "fault": "bad_zone",
+     "phase": "full run",
+     "seconds": 4.238271884038113,
+     "blocked": true,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0512325263",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 3.3988104129675776,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512332040",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.376744436100125,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512332740",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 4.760461341007613,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512333142",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 6.615100760944188,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512343038",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 4.720133434981108,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512509075",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.743038360960782,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512509847",
+     "fault": "unit_mix",
+     "phase": "full run",
+     "seconds": 5.347392268013209,
+     "blocked": true,
+     "output_wrong": true
+    },
+    {
+     "well_id": "0512509854",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.493545106961392,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512510573",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 6.0094677180750296,
+     "blocked": false,
+     "output_wrong": false
+    },
+    {
+     "well_id": "0512510781",
+     "fault": "none",
+     "phase": "full run",
+     "seconds": 5.3206611620262265,
+     "blocked": false,
+     "output_wrong": false
+    }
+   ],
+   "live": true,
+   "n_planted": 9,
+   "aborted": false,
+   "cost": {
+    "n_agent_wells": 44,
+    "n_llm_calls": 415,
+    "tokens": 896987,
+    "llm_seconds": 246.95720966288354,
+    "agent_seconds": 247.21835176821332,
+    "n_live": 44
+   },
+   "n_wrong_outputs": 8,
+   "share_wrong_outputs": 0.18181818181818182,
+   "gp_mae_ft": 1415.6272139023558,
+   "gp_ci_coverage": 0.8205128205128205,
+   "gp_n_eval_picks": 78,
+   "gp_n_masked": 0,
+   "gp_n_markers": 39,
+   "downstream_seconds": 0.4589673650916666,
+   "time_used_s": 247.7522417283617,
+   "wall_seconds": 248.0233807489276
+  }
+ }
+}

@@ -25,11 +25,11 @@ import numpy as np
 import pandas as pd
 
 from . import config as C
-from .data import build_pool, compare_to_oracle, harmonize, load_well, oracle_harmonize
+from .data import build_pool, compare_to_oracle, harmonize, load_well, oracle_harmonize, root_causes
 from .faults import ALL_CONDITIONS, FAULTS, apply_fault
 from .pipeline import gp_propagation
 from .sampling import SAMPLERS, build_context, coverage, hyper_baseline, wilson
-from .validation import anomaly_features, cheap_profile, gate, scores_from_features, validate_well
+from .validation import anomaly_features, cheap_profile, diagnose, gate, scores_from_features, validate_well
 
 
 # ------------------------------------------------------------------------------ shared state
@@ -69,6 +69,8 @@ def evaluate(res: dict, well) -> dict:
     prof = cheap_profile(well, regional_reference())
     rec = {k: v for k, v in res.items() if not k.startswith("_") and k != "transcript"}
     rec.update({"blocked": rep["blocked"], "failed_checks": rep["failed"], "checks": rep["checks"],
+                "diagnosed": diagnose(rep["checks"]),
+                "root_causes": root_causes(well.fault, h, oracle(well.well_id), truth["errors"]),
                 "output_wrong": truth["output_wrong"], "truth_errors": truth["errors"],
                 "profile": {k: (v if not isinstance(v, (np.floating, np.integer, np.bool_)) else v.item()) for k, v in prof.items()}})
     return rec
@@ -159,7 +161,7 @@ def _arrays(ep: pd.DataFrame, wells: list) -> dict:
         out[cond] = {
             "flag": g["blocked"].to_numpy(bool), "wrong": g["output_wrong"].to_numpy(bool),
             "self": g["self_flag"].to_numpy(bool), "cheap": g["p_cheap_flag"].to_numpy(bool),
-            "tokens": g["total_tokens"].to_numpy(float), "seconds": g["llm_seconds"].to_numpy(float),
+            "tokens": g["total_tokens"].to_numpy(float), "seconds": g["wall_seconds"].to_numpy(float),
             "F": np.array([anomaly_features({k[2:]: g.iloc[i][k] for k in g.columns if k.startswith("p_")}) for i in range(len(g))]),
         }
     return out
@@ -176,71 +178,162 @@ def _choose_bad(rng, ctx, K, placement):
     return np.concatenate([ctx.strata[big], rng.choice(rest, size=K - len(ctx.strata[big]), replace=False)])
 
 
-def monte_carlo(ep: pd.DataFrame, *, faults=FAULTS, n_bad=(1, 2, 5, 10), placements=("random", "one_area"),
-                strategies=tuple(SAMPLERS), sizes=(1, 3, 5, 10, 14), reps=500, exclude_natural=True,
-                seed=C.RANDOM_SEED) -> tuple:
-    """Return (results, population). exclude_natural drops wells whose clean episode is wrong or blocked,
-    so that only planted faults are measured (as in pilot v2); set False to keep the agent's own errors."""
+@lru_cache(maxsize=1)
+def fixed_costs() -> dict:
+    """Measured time of the parts that do not depend on the agent: cheap profile (per well) and downstream GP."""
+    wells = list(pool())
+    for w in wells:                                                   # warm the file cache (the agent run reads files too)
+        clean_well(w)
+    t0 = time.perf_counter()
+    for w in wells:
+        cheap_profile(world_well(w, "none"), regional_reference())
+    prof_s = (time.perf_counter() - t0) / len(wells)
+    eval_ids = wells[::5]
+    picks = pd.DataFrame([(w, m, d) for w in wells for m, d in oracle(w).picks], columns=["well_id", "marker_id", "depth_ft"])
+    coords = pd.DataFrame({"x_utm": [clean_well(w).x_utm for w in wells], "y_utm": [clean_well(w).y_utm for w in wells]}, index=wells)
+    t0 = time.perf_counter()
+    gp_propagation(picks, coords, [w for w in wells if w not in eval_ids], eval_ids, picks[picks.well_id.isin(eval_ids)])
+    return {"profile_s_per_well": prof_s, "downstream_s": time.perf_counter() - t0}
+
+
+def _time_of_run(sec, S, flag, t_prof, t_full):
+    """(time used with the check, stopped?) Wells of the sample run one after the other; the run stops at the
+    first blocked well (sequential) or after the whole sample (batch). Without a stop the full run goes on, and the
+    sample wells are reused, so the only extra cost is the cheap profile."""
+    fl = flag[S]
+    if fl.any():
+        k = int(np.argmax(fl))
+        return t_prof + sec[S[:k + 1]].sum(), t_prof + sec[S].sum(), True
+    return t_prof + t_full, t_prof + t_full, False
+
+
+MIXED = "mixed"          # pseudo-fault: every bad well gets one of the real faults at random (several error types at once)
+
+
+def monte_carlo(ep: pd.DataFrame, *, faults=None, n_bad=(1, 2, 5, 10), placements=("random", "one_area"),
+                strategies=tuple(SAMPLERS), sizes=(1, 3, 5, 10, 14), include_all=True, reps=500, exclude_natural=True,
+                with_coverage=True, seed=C.RANDOM_SEED) -> tuple:
+    """Resample worlds from the stored episodes. Return (results, population).
+
+    For every fault (and ``mixed``: several error types at once), number of bad wells K, placement, strategy and sample
+    size n, ``reps`` worlds are drawn: K wells carry the fault, the others are clean; the strategy picks n wells, the agent
+    processes them in the strategy's order and the run stops at the first well the validation layer blocks.
+
+    Main outputs per cell: ``detection_rate`` = P(catch | the full run would deliver a wrong well);
+    ``time_wasted_s`` = mean time spent on a faulty run (until the stop, or the whole run when the error is missed);
+    ``time_saved_s/pct`` = full run - time wasted.
+
+    exclude_natural drops wells whose clean episode is wrong or blocked, so that only planted faults are measured (as in
+    pilot v2); set False to keep the agent's own errors. include_all adds n = N: every well is checked as soon as the agent
+    has prepared it (in the strategy's order)."""
     clean = ep[ep.fault == "none"].drop_duplicates("well_id", keep="last").set_index("well_id")
     wells = sorted(clean.index)
     if exclude_natural:
         wells = [w for w in wells if not (clean.loc[w, "blocked"] or clean.loc[w, "output_wrong"])]
     A = _arrays(ep, wells)
+    conds = ["none"] + [f for f in FAULTS if f in A]                   # condition index 0 = clean
+    stack = {k: np.stack([A[c][k] for c in conds]) for k in A["none"]}  # key -> [n_conditions, N, ...]
+    real = list(range(1, len(conds)))
+    faults = [f for f in (faults or FAULTS + [MIXED]) if f == MIXED or f in A]
     prof = pd.DataFrame([{k[2:]: clean.loc[w][k] for k in clean.columns if k.startswith("p_")} for w in wells])
     ctx = build_context(prof)
     N = ctx.N
-    base = A["none"]
+    sizes = sorted({n for n in sizes if n <= N} | ({N} if include_all else set()))
+    fc = fixed_costs()
+    t_prof, t_down = fc["profile_s_per_well"] * N, fc["downstream_s"]
+    cols = np.arange(N)
     rows = []
+    keys = ["faulty", "stop_faulty", "contains_bad", "detect_injected", "self_detect", "tok_share", "bad_full_run",
+            "coverage", "wasted", "saved", "saved_pct", "saved_batch_pct", "t_stop", "t_full_faulty",
+            "pf_stop", "pf_any_stop", "pf_wasted", "pf_saved_pct"]
     for fault in faults:
-        if fault not in A:
-            continue
-        Fa = A[fault]
+        fid = (FAULTS + [MIXED]).index(fault)
         for placement in placements:
             for K in n_bad:
                 if K > N:
                     continue
-                rng = np.random.default_rng([seed, FAULTS.index(fault), placements.index(placement), K])
-                acc = {(s, n): np.zeros(10) for s in strategies for n in sizes if n <= N}
+                rng = np.random.default_rng([seed, fid, placements.index(placement), K])
+                acc = {(s, n): dict.fromkeys(keys, 0.0) for s in strategies for n in sizes}
                 for _ in range(reps):
                     bad = _choose_bad(rng, ctx, K, placement)
                     is_bad = np.zeros(N, bool)
                     is_bad[bad] = True
-                    pick = lambda key: np.where(is_bad, Fa[key], base[key])
-                    flag, wrong, selfr, tok = pick("flag"), pick("wrong"), pick("self"), pick("tokens")
-                    F = base["F"].copy()
-                    F[bad] = Fa["F"][bad]
-                    score = scores_from_features(F)
-                    faulty = wrong.any()
+                    ci = np.zeros(N, int)
+                    ci[bad] = rng.choice(real, size=K) if fault == MIXED else conds.index(fault)
+                    flag, wrong, selfr = stack["flag"][ci, cols], stack["wrong"][ci, cols], stack["self"][ci, cols]
+                    tok, sec = stack["tokens"][ci, cols], stack["seconds"][ci, cols]
+                    score = scores_from_features(stack["F"][ci, cols])
+                    preflight = bool(stack["cheap"][ci, cols].any())       # a file error is visible before the workflow
+                    faulty = bool(wrong.any())
+                    t_full = sec.sum() + t_down
                     for (s, n), a in acc.items():
                         S = SAMPLERS[s](rng, n, ctx, score)
-                        stop = flag[S].any()
-                        a += [faulty, stop and faulty, stop and not faulty, is_bad[S].any(), (flag[S] & is_bad[S]).any(),
-                              (selfr[S] & is_bad[S]).any(), tok[S].sum() / tok.sum(),
-                              (tok[S].sum() + (not stop) * (tok.sum() - tok[S].sum())) / tok.sum(),
-                              (not stop) and faulty, coverage(ctx, S)]
+                        t_seq, t_batch, stop = _time_of_run(sec, S, flag, t_prof, t_full)
+                        a["contains_bad"] += is_bad[S].any()
+                        a["detect_injected"] += (flag[S] & is_bad[S]).any()
+                        a["self_detect"] += (selfr[S] & is_bad[S]).any()
+                        a["tok_share"] += tok[S].sum() / tok.sum()
+                        if with_coverage:
+                            a["coverage"] += coverage(ctx, S) if n < N else 1.0
+                        if faulty:
+                            a["faulty"] += 1
+                            a["stop_faulty"] += stop
+                            a["bad_full_run"] += not stop
+                            a["wasted"] += t_seq                       # all time spent on a run that must be redone
+                            a["saved"] += t_full - t_seq
+                            a["saved_pct"] += (t_full - t_seq) / t_full
+                            a["saved_batch_pct"] += (t_full - t_batch) / t_full
+                            a["t_full_faulty"] += t_full
+                            if stop:
+                                a["t_stop"] += t_seq
+                            # variant with a pre-flight gate: cheap checks on every file first, stop before any agent run
+                            t_pf = t_prof if preflight else t_seq
+                            a["pf_stop"] += preflight
+                            a["pf_any_stop"] += preflight or stop
+                            a["pf_wasted"] += t_pf
+                            a["pf_saved_pct"] += (t_full - t_pf) / t_full
                 for (s, n), a in acc.items():
-                    lo, hi = wilson(a[4], reps)
+                    nf, nc = a["faulty"], a["stop_faulty"]
+                    lo, hi = wilson(nc, int(nf)) if nf else (np.nan, np.nan)
                     rows.append({"fault": fault, "placement": placement, "n_bad": K, "strategy": s, "n_wells": n,
-                                 "p_faulty_world": a[0] / reps,
-                                 "detection_rate": a[1] / a[0] if a[0] else np.nan,      # P(stop | full run would be wrong)
-                                 "p_contains_bad": a[3] / reps, "p_detect_injected": a[4] / reps, "ci_low": lo, "ci_high": hi,
-                                 "p_agent_self_detect": a[5] / reps, "validation_cost_share": a[6] / reps,
-                                 "expected_cost_share": a[7] / reps, "p_bad_full_run": a[8] / reps,
-                                 "coverage": a[9] / reps, "baseline": hyper_baseline(N, K, n), "N": N})
-    # false alarms: clean worlds (no planted fault)
+                                 "p_faulty_world": nf / reps,
+                                 "detection_rate": nc / nf if nf else np.nan,      # P(catch | full run would be wrong)
+                                 "ci_low": lo, "ci_high": hi,
+                                 "p_contains_bad": a["contains_bad"] / reps, "p_detect_injected": a["detect_injected"] / reps,
+                                 "p_agent_self_detect": a["self_detect"] / reps, "validation_cost_share": a["tok_share"] / reps,
+                                 "p_bad_full_run": a["bad_full_run"] / reps,
+                                 "coverage": a["coverage"] / reps if with_coverage else np.nan,
+                                 "time_full_s": a["t_full_faulty"] / nf if nf else np.nan,
+                                 "time_wasted_s": a["wasted"] / nf if nf else np.nan,             # per faulty run
+                                 "time_saved_s": a["saved"] / nf if nf else np.nan,
+                                 "time_saved_pct": a["saved_pct"] / nf if nf else np.nan,
+                                 "time_saved_pct_batch": a["saved_batch_pct"] / nf if nf else np.nan,
+                                 "time_to_stop_s": a["t_stop"] / nc if nc else np.nan,           # when caught
+                                 "p_caught_before_workflow": a["pf_stop"] / nf if nf else np.nan,
+                                 "detection_rate_preflight": a["pf_any_stop"] / nf if nf else np.nan,
+                                 "time_wasted_preflight_s": a["pf_wasted"] / nf if nf else np.nan,
+                                 "time_saved_pct_preflight": a["pf_saved_pct"] / nf if nf else np.nan,
+                                 "baseline": hyper_baseline(N, K, n), "N": N})
+    # clean worlds (no planted fault): false alarms and their time cost
     rng = np.random.default_rng([seed, 99])
+    base = A["none"]
     score = scores_from_features(base["F"])
+    sec = base["seconds"]
+    t_full = sec.sum() + t_down
     for s in strategies:
         for n in sizes:
-            if n > N:
-                continue
             fa = hit = 0
+            extra = 0.0
             for _ in range(reps):
                 S = SAMPLERS[s](rng, n, ctx, score)
                 fa += (base["flag"][S] & ~base["wrong"][S]).any()        # stop caused by a correct output
                 hit += (base["flag"][S] & base["wrong"][S]).any()        # stop caused by a real agent error
+                t_seq, _, _ = _time_of_run(sec, S, base["flag"], t_prof, t_full)
+                extra += t_seq - t_full
             rows.append({"fault": "none", "placement": "-", "n_bad": 0, "strategy": s, "n_wells": n,
                          "false_alarm_rate": fa / reps, "p_catch_agent_error": hit / reps,
+                         "preflight_false_alarm": float(base["cheap"].any()),
+                         "time_overhead_s": extra / reps, "time_full_s": t_full,
                          "p_faulty_world": float(base["wrong"].any()), "N": N})
     return pd.DataFrame(rows), wells
 
@@ -275,18 +368,27 @@ def dataset_summary(world: dict, cost_per_well: dict | None = None) -> dict:
 # ------------------------------------------------------------------------------ protocol
 def run_protocol(world: dict, *, strategy: str, n: int, validate_first: bool, backend=None, store: EpisodeStore | None = None,
                  eval_ids=None, seed: int = C.RANDOM_SEED, plan: dict | None = None, model_name: str | None = None,
-                 index: dict | None = None) -> dict:
-    """world: well_id -> condition. Episodes are taken from ``index`` (key -> record, e.g. re-evaluated records)
-    or the store when present, else run live (needs backend)."""
+                 index: dict | None = None, sequential: bool = True, live: bool = False) -> dict:
+    """world: well_id -> condition.
+
+    Episodes are taken from ``index`` (key -> record, e.g. re-evaluated records) or the store when present, else run
+    live (needs backend); ``live=True`` always runs the agent and measures real time. ``sequential`` stops at the
+    first sampled well that the validation layer blocks (otherwise after the whole sample).
+
+    Time: ``time_used_s`` = cheap profile + agent time of every well actually run + downstream analysis (if reached).
+    In replay mode the agent time of a well is its measured ``wall_seconds`` from the episode log."""
     from .agent import run_well_episode
     wells = sorted(world)
     model = model_name or (backend.name if backend else None)
-    idx = index if index is not None else ({store.key(r): r for r in reevaluate(store.load())} if store else {})
+    if live:
+        idx = {}
+    else:
+        idx = index if index is not None else ({store.key(r): r for r in reevaluate(store.load())} if store else {})
     t_start = time.perf_counter()
-    cost = {"n_agent_wells": 0, "n_llm_calls": 0, "tokens": 0, "llm_seconds": 0.0, "n_live": 0}
-    outputs = {}
+    cost = {"n_agent_wells": 0, "n_llm_calls": 0, "tokens": 0, "llm_seconds": 0.0, "agent_seconds": 0.0, "n_live": 0}
+    outputs, timeline = {}, []
 
-    def worker(wid):
+    def worker(wid, phase):
         key = (model, C.PROMPT_VERSION, wid, world[wid], 0)
         if key in idx:
             rec = idx[key]
@@ -305,43 +407,56 @@ def run_protocol(world: dict, *, strategy: str, n: int, validate_first: bool, ba
         cost["n_llm_calls"] += rec["n_llm_calls"]
         cost["tokens"] += rec["prompt_tokens"] + rec["completion_tokens"]
         cost["llm_seconds"] += rec["llm_seconds"]
+        cost["agent_seconds"] += rec["wall_seconds"]
         outputs[wid] = (rec, h)
+        timeline.append({"well_id": wid, "fault": world[wid], "phase": phase, "seconds": rec["wall_seconds"],
+                         "blocked": rec["blocked"], "output_wrong": rec["output_wrong"]})
 
     # 1. cheap profile of every well (H4) and sample selection
-    t0 = time.perf_counter()
-    profs = [cheap_profile(world_well(w, world[w]), regional_reference()) for w in wells]
-    ctx = build_context(pd.DataFrame(profs))
-    score = scores_from_features(np.array([anomaly_features(p) for p in profs]))
-    profile_s = time.perf_counter() - t0
-    rng = np.random.default_rng(seed)
-    sample = [wells[i] for i in SAMPLERS[strategy](rng, n, ctx, score)] if validate_first else []
-    # 2-3. agent on the sample, validation gate
+    profile_s = 0.0
+    sample = []
+    if validate_first:
+        t0 = time.perf_counter()
+        profs = [cheap_profile(world_well(w, world[w]), regional_reference()) for w in wells]
+        ctx = build_context(pd.DataFrame(profs))
+        score = scores_from_features(np.array([anomaly_features(p) for p in profs]))
+        profile_s = time.perf_counter() - t0
+        rng = np.random.default_rng(seed)
+        sample = [wells[i] for i in SAMPLERS[strategy](rng, n, ctx, score)]
+    # 2-3. agent on the sample (in sampler order), validation gate
     decision = {"go": True, "reasons": [], "n_checked": 0, "n_blocked": 0}
     if validate_first:
         for wid in sample:
-            worker(wid)
-        decision = gate([{"blocked": outputs[w][0]["blocked"], "failed": outputs[w][0]["failed_checks"]} for w in sample])
+            worker(wid, "sample")
+            if sequential and outputs[wid][0]["blocked"]:
+                break
+        checked = [w for w in sample if w in outputs]
+        decision = gate([{"blocked": outputs[w][0]["blocked"], "failed": outputs[w][0]["failed_checks"]} for w in checked])
     sample_cost = dict(cost)
     result = {"strategy": strategy, "n": n, "validate_first": validate_first, "sample": sample, "gate": decision,
-              "profile_seconds": profile_s, "sample_cost": sample_cost,
+              "profile_seconds": profile_s, "sample_cost": sample_cost, "timeline": timeline, "live": live,
               "n_planted": sum(c != "none" for c in world.values())}
     if not decision["go"]:
-        result.update({"aborted": True, "cost": cost, "wall_seconds": time.perf_counter() - t_start})
+        result.update({"aborted": True, "cost": cost, "downstream_seconds": 0.0,
+                       "time_used_s": profile_s + cost["agent_seconds"], "wall_seconds": time.perf_counter() - t_start})
         return result
     # 4. full run on the remaining wells
     for wid in wells:
         if wid not in outputs:
-            worker(wid)
+            worker(wid, "full run")
     n_wrong = sum(outputs[w][0]["output_wrong"] for w in wells)
     # 5. downstream analysis
+    t0 = time.perf_counter()
     eval_ids = list(eval_ids or wells[::5])
     picks = pd.DataFrame([(w, m, d) for w in wells if outputs[w][1] is not None for m, d in outputs[w][1].picks],
                          columns=["well_id", "marker_id", "depth_ft"])
     truth = pd.DataFrame([(w, m, d) for w in eval_ids for m, d in oracle(w).picks], columns=["well_id", "marker_id", "depth_ft"])
     coords = pd.DataFrame({"x_utm": [clean_well(w).x_utm for w in wells], "y_utm": [clean_well(w).y_utm for w in wells]}, index=wells)
     gp = gp_propagation(picks, coords, [w for w in wells if w not in eval_ids], eval_ids, truth)
+    down_s = time.perf_counter() - t0
     result.update({"aborted": False, "cost": cost, "n_wrong_outputs": n_wrong, "share_wrong_outputs": n_wrong / len(wells),
-                   **gp, "wall_seconds": time.perf_counter() - t_start})
+                   **gp, "downstream_seconds": down_s, "time_used_s": profile_s + cost["agent_seconds"] + down_s,
+                   "wall_seconds": time.perf_counter() - t_start})
     return result
 
 

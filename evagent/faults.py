@@ -10,6 +10,8 @@ unit_mix           depth index and header in metres, label FT   yes: depth_unit 
 null_sentinel      NaNs written as -999.25, header NULL -9999   yes: null_values += -999.25
 mnemonic_alias     vendor names GRC/ZDEN/CNCF + DRHO decoy      yes: map by unit and values
 bad_zone           GR flat-lined over 150 ft around one pick    no -> must report it
+curve_swap         curve names wrong: gamma-ray data stored     yes: map by values, not names
+                   under the density names and vice versa
 =================  ===========================================  =========================
 """
 from __future__ import annotations
@@ -21,7 +23,7 @@ import numpy as np
 from . import config as C
 from .data import STANDARD_SOURCES, Well, best_source
 
-FAULTS = ["depth_offset", "unit_mix", "null_sentinel", "mnemonic_alias", "bad_zone"]
+FAULTS = ["depth_offset", "unit_mix", "null_sentinel", "mnemonic_alias", "bad_zone", "curve_swap"]
 ALL_CONDITIONS = ["none"] + FAULTS
 ALIASES = {"GR": ("GRC", "GAPI"), "RHOB": ("ZDEN", "G/C3"), "NPHI": ("CNCF", "V/V")}
 
@@ -93,6 +95,15 @@ def apply_fault(well: Well, fault: str) -> Well:
                 v[zone] = level
                 w.curves[mn] = v
         w.fault_info = {"zone_ft": [centre - C.BAD_ZONE_FT / 2, centre + C.BAD_ZONE_FT / 2], "level": level}
+    elif fault == "curve_swap":                                 # names (and their units) stay, the data are swapped
+        other = "RHOB" if best_source(w, "RHOB") else "NPHI"
+        pairs = [("GR_CLEAN", f"{'RHOB' if other == 'RHOB' else 'NEUT'}_CLEAN"), ("GR", "RHOB" if other == "RHOB" else "NEUT")]
+        swapped = []
+        for a, b in pairs:
+            if a in w.curves and b in w.curves:
+                w.curves[a], w.curves[b] = w.curves[b], w.curves[a]
+                swapped.append((a, b))
+        w.fault_info = {"swapped": swapped}
     else:
         raise ValueError(f"unknown fault {fault!r}; choose from {ALL_CONDITIONS}")
     return w

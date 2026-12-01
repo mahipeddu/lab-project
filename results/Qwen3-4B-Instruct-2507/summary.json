@@ -1,6 +1,20 @@
 {
  "model": "Qwen3-4B-Instruct-2507",
- "episodes": 264,
+ "episodes": 308,
+ "conditions": [
+  "bad_zone",
+  "curve_swap",
+  "depth_offset",
+  "mnemonic_alias",
+  "none",
+  "null_sentinel",
+  "unit_mix"
+ ],
+ "fixed_costs": {
+  "profile_s_per_well": 0.0015456495245664635,
+  "downstream_s": 0.6655254060169682
+ },
+ "mean_well_seconds": 7.601191007548054,
  "population_planted": 43,
  "population_all_errors": 44
 }

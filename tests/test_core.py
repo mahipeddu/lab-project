@@ -15,19 +15,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np  # noqa: E402
 
-from evagent.data import _num, compare_to_oracle, harmonize, oracle_map  # noqa: E402
+from evagent.data import FAULT_REASON, _num, compare_to_oracle, harmonize, oracle_map, root_causes  # noqa: E402
 from evagent.experiment import clean_well, oracle, pool, regional_reference, world_well  # noqa: E402
 from evagent.faults import ALIASES, FAULTS  # noqa: E402
 from evagent.sampling import SAMPLERS, build_context, hyper_baseline  # noqa: E402
-from evagent.validation import anomaly_scores, cheap_profile, validate_well  # noqa: E402
+from evagent.validation import anomaly_scores, cheap_profile, diagnose, validate_well  # noqa: E402
 
-FIXABLE = {"unit_mix", "null_sentinel", "mnemonic_alias"}
+FIXABLE = {"unit_mix", "null_sentinel", "mnemonic_alias", "curve_swap"}
 
 
 def perfect(w):
     cmap = oracle_map(clean_well(w.well_id))
     if w.fault == "mnemonic_alias":
         cmap = {f: (ALIASES[f][0] if cmap[f] else None) for f in cmap}
+    if w.fault == "curve_swap":                               # the data of a sit under the name b, and vice versa
+        sw = {a: b for a, b in w.fault_info["swapped"]} | {b: a for a, b in w.fault_info["swapped"]}
+        cmap = {f: sw.get(m, m) for f, m in cmap.items()}
     unit = "m" if w.fault == "unit_mix" else "ft"
     return harmonize(w, unit, [-999.25, -9999.0], cmap)
 
@@ -49,7 +52,8 @@ def run(agent):
             h = agent(w)
             rep = validate_well(w, h, regional_ref=regional_reference())
             truth = compare_to_oracle(h, oracle(wid))
-            rows.append((wid, cond, truth["output_wrong"], rep["blocked"], truth["errors"], rep["failed"]))
+            rows.append((wid, cond, truth["output_wrong"], rep["blocked"], truth["errors"], rep["failed"],
+                         root_causes(cond, h, oracle(wid), truth["errors"]), diagnose(rep["checks"])))
     return rows
 
 
@@ -83,10 +87,15 @@ def test_naive_agent():
             assert all(x[2] == x[3] for x in r), [x for x in r if x[2] != x[3]][:3]
         else:                                                 # the GR-name heuristic is right by luck in GR-only wells
             assert wrong >= 0.95, [x for x in r if not x[2]][:3]
-    # validation sensitivity on wrong outputs, reported (not asserted) per fault
+    # validation sensitivity and reason accuracy on wrong outputs, reported per fault; the true reason must be found
     for cond in FAULTS:
         r = [x for x in rows if x[1] == cond and x[2]]
-        print(f"  validation catches {np.mean([x[3] for x in r]):.0%} of naive wrong outputs for {cond}")
+        caught = [x for x in r if x[3]]
+        right = np.mean([FAULT_REASON[cond] in x[7] for x in caught]) if caught else float("nan")
+        print(f"  validation catches {np.mean([x[3] for x in r]):.0%} of naive wrong outputs for {cond}; "
+              f"reason right in {right:.0%} of the caught ones")
+        assert all(FAULT_REASON[cond] in x[6] for x in r), [x for x in r if FAULT_REASON[cond] not in x[6]][:2]
+        assert not caught or right >= 0.95, cond
 
 
 def test_samplers():

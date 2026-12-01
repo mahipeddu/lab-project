@@ -13,7 +13,6 @@ The run is resumable: episodes already in the output file are skipped.
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from pathlib import Path
 
@@ -46,7 +45,7 @@ def main():
     else:
         kw["max_new_tokens"] = C.MAX_NEW_TOKENS
     backend = make_backend(a.backend, **kw)
-    out = a.out or C.RESULTS_DIR / f"episodes_{re.sub(r'[^A-Za-z0-9.-]+', '_', backend.name)}.jsonl"
+    out = a.out or C.RESULTS_DIR / f"episodes_{C.model_tag(backend.name)}.jsonl"
     wells = a.wells or list(pool())[: a.limit]
     print(f"model={backend.name} wells={len(wells)} conditions={a.conditions} -> {out}", flush=True)
     run_episodes(backend, EpisodeStore(out), wells=wells, conditions=a.conditions, rep=a.rep,

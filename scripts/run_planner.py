@@ -33,7 +33,7 @@ def main():
     check = lambda plan: validate_plan(plan, TOOL_NAMES, set(SAMPLERS), len(pool()), a.budget)  # noqa: E731
     out = run_planner(backend, dataset_summary(demo_world(), cost), budget_wells=a.budget, validate=check)
     rec = {k: v for k, v in out.items() if k != "transcript"} | {"plan_checks": check(out["plan"]), "model": backend.name}
-    path = C.RESULTS_DIR / f"planner_{ep.model.iloc[0]}.json"
+    path = C.RESULTS_DIR / f"planner_{C.model_tag(ep.model.iloc[0])}.json"
     path.write_text(json.dumps(rec, indent=1))
     print(json.dumps(rec, indent=1))
 

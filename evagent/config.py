@@ -7,6 +7,7 @@ calibrated on the untouched Colorado wells (see README, "Calibration").
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -57,3 +58,8 @@ COVERAGE_LOSS = 0.10
 PROMPT_VERSION = "worker-v1"
 MAX_AGENT_TURNS = 14
 MAX_NEW_TOKENS = 700
+
+
+def model_tag(name: str) -> str:
+    """File-system-safe model name: 'gpt-oss:20b' -> 'gpt-oss_20b' (used for every results file and folder)."""
+    return re.sub(r"[^A-Za-z0-9.-]+", "_", str(name))

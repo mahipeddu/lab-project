@@ -1,0 +1,6 @@
+run,stopped,reasons,agent_wells,llm_calls,time_used_s,stopwatch_s,wrong_delivered,time_saved_s,time_saved_pct,replayed_time_used_s,replayed_stopped
+C: no check,False,[],44,406,241.9,242.5,7,-0.0,-0.0,257.4,False
+D: mixed 5,True,['missing_values'],1,11,7.9,8.0,0,234.0,96.7,7.9,True
+D: anomaly 5,True,['missing_values'],1,11,5.9,5.9,0,236.0,97.6,7.9,True
+D: stratified 5,True,['curve_family'],3,29,16.9,17.0,0,225.0,93.0,15.1,True
+D: random 5,False,[],44,415,247.8,248.0,8,-5.9,-2.4,257.5,False

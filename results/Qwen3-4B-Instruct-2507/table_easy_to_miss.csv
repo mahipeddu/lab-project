@@ -1,0 +1,8 @@
+error,agent output wrong,flagged before the workflow,validation catches wrong output,"P(catch), random 5","P(catch), mixed 5","wells for 90 %, random","wells for 90 %, mixed"
+depth shift (+3000 ft),1.0,0.7045454545454546,0.6818181818181818,0.11,0.688,never,never
+metres read as feet,1.0,1.0,1.0,0.13,1.0,43,5
+null code in data,0.09090909090909091,1.0,1.0,0.10714285714285714,0.0,43,30
+vendor curve names + decoy,0.022727272727272728,1.0,1.0,0.1,1.0,35,5
+flat-lined GR zone,1.0,1.0,1.0,0.142,1.0,43,5
+curve names swapped (GR <-> RHOB),1.0,1.0,1.0,0.094,1.0,43,5
+several error types at once,,,,0.1044776119402985,0.9402985074626866,43,5

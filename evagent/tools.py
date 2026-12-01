@@ -75,7 +75,10 @@ class WellToolkit:
         if isinstance(args, str):
             errs = [f"arguments are not valid JSON: {args[:200]}"]
         else:
-            errs = check_tool_args(name, args, self.well, TOOL_NAMES)
+            try:
+                errs = check_tool_args(name, args, self.well, TOOL_NAMES)
+            except Exception as e:                                   # malformed arguments must never crash the run
+                errs = [f"arguments could not be checked ({type(e).__name__}: {e})"]
         if errs:
             self.n_invalid += 1
             out = {"error": "invalid call", "problems": errs}

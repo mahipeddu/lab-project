@@ -1,0 +1,8 @@
+error,wrong outputs,caught,reason correct,all true reasons named,true reasons,reasons given
+clean file (agent's own error),1,1,1.0,1.0,curve_name (1),curve_name (1)
+depth shift (+3000 ft),44,30,1.0,1.0,depth_shift (44),depth_shift (30)
+metres read as feet,44,44,1.0,1.0,unit (44),"unit (44), curve_name (1)"
+null code in data,4,4,1.0,1.0,"null_code (3), curve_name (1)","null_code (3), curve_name (1)"
+vendor curve names + decoy,1,1,1.0,1.0,curve_name (1),curve_name (1)
+flat-lined GR zone,44,44,1.0,1.0,"flat_zone (44), curve_name (2)","flat_zone (44), curve_name (2)"
+curve names swapped (GR <-> RHOB),44,44,1.0,0.8863636363636364,"curve_name (44), interval (7)","curve_name (44), interval (2)"

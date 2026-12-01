@@ -1,0 +1,20 @@
+{
+ "model": "gpt-oss:20b",
+ "episodes": 308,
+ "conditions": [
+  "bad_zone",
+  "curve_swap",
+  "depth_offset",
+  "mnemonic_alias",
+  "none",
+  "null_sentinel",
+  "unit_mix"
+ ],
+ "fixed_costs": {
+  "profile_s_per_well": 0.001509044520472261,
+  "downstream_s": 0.70822103403043
+ },
+ "mean_well_seconds": 6.384956199279684,
+ "population_planted": 44,
+ "population_all_errors": 44
+}

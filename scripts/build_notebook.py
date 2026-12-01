@@ -18,39 +18,29 @@ def code(s):
 
 
 md(r"""
-# Early validation of an LLM-agent workflow via sampling, with a real agent
+# Early validation of an LLM-agent workflow via sampling
 
-Follow-up to `Context/early_validation_agent_workflow_pilot_v2.ipynb`. The November update listed what was missing:
-*no LLM agent in the experiment*, *the plan is only logged and does not drive the run*, *one fault type at a time on whole wells*.
-This notebook closes those gaps.
+**What is evaluated: the workflow validation** (not the analysis model; GeoTS is a reference, not the baseline).
+An LLM agent prepares every well of a well-log dataset with tools. Before the full run:
 
-| | pilot v2 | this notebook |
-|---|---|---|
-| agent | none (the Gemini plan was only logged) | an open-weight LLM calls tools to prepare **every well**; a planner LLM picks the sample |
-| what is validated | marker picks against the header STOP | the agent's **output**, with the 8 check families of the brief |
-| faults | +3000 ft depth shift, metres read as feet | + null code in the data, vendor mnemonics with a decoy curve, flat-lined GR zone |
-| sampling | random, stratified, anomaly | + systematic (interval-based), boundary-focused, and mixed (half anomaly, half random) |
-| ground truth | "the well carries the fault" | the agent's output compared with an **oracle** harmonisation |
-| cost | seconds | LLM calls, tokens and GPU seconds per well |
+1. **pre-flight** (before the workflow begins): cheap checks on every raw file, no LLM, milliseconds per well; each flag
+   comes with a reason;
+2. **sample check**: the agent prepares a sample of wells, a validation layer checks each output as it is produced (8 check
+   families, each failure with a reason), and the run **stops at the first failure**;
+3. otherwise the full run goes on.
 
-The code is in the `evagent/` package; this notebook only calls it. By default everything below is replayed from the stored
-episode log (`results/episodes_<model>.jsonl`, about a minute to run). Set `RUN_LIVE = True` to call the LLM again.
-""")
+**Metrics** (sections 1-5): (1) **wells sampled vs chance of catching the error**, main metric; (2) **time wasted** on a faulty
+run when the sample is small; (3) errors found **before the workflow begins**, with reasons; (4) are the **reasons** the true ones;
+(5) **which errors are easy to miss**. Baselines: no validation (chance 0, whole run wasted), random sampling with a perfect check
+(the theory curve `1 - C(N-K, n) / C(N, n)`), and checking every well.
 
-md(r"""
-## 0. Model and backend
+**Errors** (planted in copies of the 44 Colorado wells): marker picks shifted by 3000 ft, metres read as feet, a null code in the
+data that differs from the header, vendor curve names with a decoy curve, **curve names swapped** (gamma-ray data under the
+density name and vice versa), a flat-lined gamma-ray zone, and **several error types at once**. Plus the agent's own errors on
+clean files.
 
-The worker agent must call tools reliably over about 10 turns per well, on a 16 GB GPU (RTX 5080).
-
-| model | size on GPU | why |
-|---|---|---|
-| **gpt-oss-20b** (OpenAI, Apache-2.0) | ~13 GB (native MXFP4, 21 B MoE, 3.6 B active) | trained for function calling, adjustable reasoning effort, fits with a 16k context. **Recommended.** |
-| Qwen3.5-9B or Qwen3-14B (4-bit) | 6-10 GB | second model for a model comparison |
-| Qwen3-4B-Instruct-2507 (BF16) | 8 GB | runs in-process with `transformers`, no server; **the model of the stored results** |
-
-gpt-oss-20b: run `bash scripts/setup_gpt_oss.sh` (Ollama in user space), then
-`python scripts/run_episodes.py --backend "openai:http://localhost:11434/v1|gpt-oss:20b" --reasoning-effort low`
-and point `EPISODES` below at the new log. Any OpenAI-compatible server works (Ollama, llama.cpp `llama-server`, vLLM).
+Everything is replayed from the stored episode logs (`results/episodes_<model>.jsonl`) and the analysis tables of
+`scripts/analyze.py`; set `RUN_LIVE = True` to call the LLM again.
 """)
 
 code(r"""
@@ -61,17 +51,19 @@ from IPython.display import display, Markdown
 warnings.filterwarnings("ignore")
 
 from evagent import config as C, report
-from evagent.experiment import (EpisodeStore, episodes_frame, monte_carlo, reevaluate, rebuild_harmonized, run_protocol,
-                                pool, world_well, clean_well, regional_reference, dataset_summary, demo_world)
-from evagent.validation import cheap_profile, validate_plan, validate_well
+from evagent.experiment import (EpisodeStore, MIXED, episodes_frame, monte_carlo, reevaluate, run_protocol, pool, world_well,
+                                clean_well, regional_reference, dataset_summary, demo_world, fixed_costs)
+from evagent.faults import FAULTS
+from evagent.validation import cheap_profile, validate_plan
 from evagent.sampling import SAMPLERS
 from evagent.tools import TOOL_NAMES
 
+LOGS = sorted(p for p in C.RESULTS_DIR.glob("episodes_*.jsonl") if "_T0." not in p.name and "scripted" not in p.name)
 MODEL_SPEC = os.environ.get("EVAGENT_MODEL", "transformers:Qwen/Qwen3-4B-Instruct-2507")
-# MODEL_SPEC = "openai:http://localhost:11434/v1|gpt-oss:20b"     # recommended, after scripts/setup_gpt_oss.sh
 EPISODES = os.environ.get("EVAGENT_EPISODES", C.RESULTS_DIR / "episodes_Qwen3-4B-Instruct-2507.jsonl")
-RUN_LIVE = False        # True: call the LLM in sections 2 and 7
-REPS = 500              # Monte Carlo repetitions per setting (the brief asks for at least 10)
+RUN_LIVE = False        # True: call the LLM in sections 6 and 8
+REPS = 500              # Monte Carlo repetitions per setting (only used when the analysis CSVs are missing)
+DESIGNS = (("random", 5), ("stratified", 5), ("anomaly", 5), ("mixed", 5), ("mixed", 10))
 
 backend = None
 if RUN_LIVE:
@@ -81,231 +73,214 @@ store = EpisodeStore(EPISODES)
 records = reevaluate(store.load())        # re-score the stored agent outputs with the current validation layer (no LLM call)
 ep = episodes_frame(records)
 MODEL = ep.model.iloc[0]
+OUT = C.RESULTS_DIR / C.model_tag(MODEL)
+
+
+def mc(name, **kw):
+    # analysis CSV from scripts/analyze.py if present, else compute (a few minutes)
+    f = OUT / f"montecarlo_{name}.csv"
+    if f.exists():
+        return pd.read_csv(f)
+    r, _ = monte_carlo(ep, reps=REPS, faults=FAULTS + [MIXED], **kw)
+    return r
+
+
+res_p = mc("planted", exclude_natural=True)
+res_a = mc("all_errors", exclude_natural=False)
+fine = mc("fine", exclude_natural=True, n_bad=(1, 2), placements=("random",), with_coverage=False,
+          sizes=(1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 17, 20, 25, 30, 35))
 pd.set_option("display.max_columns", 40); pd.set_option("display.width", 200)
-print(f"{len(ep)} stored episodes of {MODEL}: {ep.well_id.nunique()} wells x {ep.fault.nunique()} conditions")
+print(f"model: {MODEL}; {len(ep)} episodes ({ep.well_id.nunique()} wells x {ep.fault.nunique()} conditions); "
+      f"one well takes {ep.wall_seconds.mean():.1f} s; episode logs: {[p.name for p in LOGS]}")
 """)
 
 md(r"""
-## 1. Data: 44 wells, and what is odd in their files before any fault is planted
+## 1. Main metric: wells sampled vs chance of catching the error
 
-The pool is every Colorado well with metadata and at least 3 marker picks: 44 wells (the pilot used 31 of 37 test wells).
-The **cheap profile** needs no LLM and takes milliseconds per well (hypothesis H4). It shows the real header quirks the
-agent has to handle: placeholders, logs recorded bottom-up, header steps that do not match the data, several null codes.
+Chance that the sample check stops a run whose output would be wrong, for each sampling strategy and number of wells sampled
+(mean over the error types; the planted population leaves out wells where the agent already fails on clean data).
 """)
 
 code(r"""
-prof = pd.DataFrame([cheap_profile(clean_well(w), regional_reference()) for w in pool()])
-quirks = pd.Series({
-    "wells in the pool": len(prof),
-    "STRT is the placeholder 'START DEPTH'": int(prof.hdr_placeholder.sum()),
-    "bottom-up log (negative STEP)": int(prof.hdr_reversed.sum()),
-    "header STEP differs from the 0.5 ft data step": int((prof.hdr_step.fillna(0).abs() != 0.5).sum()),
-    "distinct header NULL codes": prof.hdr_null.str.replace(r"0+$", "", regex=True).nunique(),
-    "flagged by the pilot check (picks below header STOP)": int(prof.cheap_flag_pilot.sum()),
-    "flagged by the extended cheap check (data index)": int(prof.cheap_flag.sum()),
-})
-display(quirks.to_frame("count"))
+fig = report.plot_catch_vs_samples(res_p, "random")
+for K in (1, 2):
+    print(f"{K} bad well(s) among {int(res_p.N.max())}")
+    display(report.metric_by_n(res_p, K))
+print("Per error type, 1 bad well, 5 wells sampled ('run wrong' = share of worlds where the agent's output is wrong):")
+display(report.per_error_at(res_p, 5))
+""")
 
-cond_flags = pd.DataFrame({c: [cheap_profile(world_well(w, c), regional_reference())[k] for w in pool()]
-                           for c in ["none", "depth_offset", "unit_mix", "null_sentinel", "mnemonic_alias", "bad_zone"]
-                           for k in ["cheap_flag"]}).mean().to_frame("share of wells flagged by the cheap check (no LLM)")
-display(cond_flags.round(2))
+code(r"""
+fig = report.plot_detection(res_p, "random", faults=FAULTS + [MIXED])
 """)
 
 md(r"""
-The pilot's rule compared picks with the **header STOP** and flagged 8 clean wells (mostly bottom-up logs whose STOP is the top),
-which then had to be dropped. Comparing with the **depth index** flags no clean well and still sees most planted faults.
-So cheap checks on every well are worth running (H4). But they look at the *file*, not at what the *agent did with it*:
-a flagged file may be handled correctly by the agent, and an agent can break a clean file. That is what the sample-based
-validation below measures.
+## 2. Time wasted when we take fewer samples
 
-## 2. The worker agent on one well
-
-Tools (all calls are checked by the validation layer before they run; an invalid call returns an error to the agent):
-`get_well_header`, `get_depth_summary`, `get_curve_summary`, `harmonize_well`, `get_marker_picks`, `submit_well`.
-The agent chooses the depth unit, the null codes, the curve mapping (GR, RHOB, NPHI) and the interval; `harmonize_well`
-does the arithmetic. Its arguments are stored, so every agent output can be rebuilt without calling the LLM again.
+On a faulty run, the time spent is wasted: until the stop when the error is caught, the whole run when the sample misses it.
 """)
 
 code(r"""
-WELL, FAULT = "0504510170", "unit_mix"          # metres stored in the file, header still says FT
+fig = report.plot_time_wasted(res_p, "random")
+display(report.metric_by_n(res_p, 1, "time_wasted_s"))
+""")
+
+md(r"""
+### Live check with a stopwatch, and scenarios A-D
+
+`scripts/run_live_protocol.py` runs one faulty world for real (9 of 44 wells with planted errors): every well without check (C)
+vs a sample check with stop at the first failure (D). The replayed estimate from the stored per-well times is shown next to it.
+""")
+
+code(r"""
+live_file = OUT / "live_protocol.json"
+if live_file.exists():
+    live = json.loads(live_file.read_text())
+    display(pd.DataFrame(live["summary"]).set_index("run"))
+    first_d = next(k for k in live["runs"] if k.startswith("D"))
+    fig = report.plot_timeline(live["runs"]["C: no check"], live["runs"][first_d], f"{MODEL}, live: run every well vs {first_d[3:]}")
+f = OUT / "table_protocol.csv"
+fx_sum = pd.read_csv(f, index_col=[0, 1, 2]) if f.exists() else report.factorial_summary(
+    report.protocol_factorial(store, MODEL, seeds=range(20), designs=DESIGNS))
+print("Scenarios A-D, 20 random worlds (faulty = 20 % of wells with a random planted error):")
+display(fx_sum)
+""")
+
+md(r"""
+## 3. Errors found before the workflow begins, and their reasons
+
+The pre-flight checks read the raw files only (no LLM): picks below the bottom of the log, log bottom vs the well-database
+depth, null codes in the data, flat-lined gamma ray, curve names that do not match their values or missing standard curves.
+""")
+
+code(r"""
+display(report.preflight_table(ep))
+d = res_p[(res_p.placement == "random") & (res_p.n_bad == 1) & (res_p.n_wells == 5) & (res_p.fault != "none")]
+gate = d[d.strategy == "mixed"].set_index("fault")[["p_caught_before_workflow", "detection_rate", "detection_rate_preflight",
+                                                    "time_wasted_s", "time_wasted_preflight_s", "time_full_s"]]
+gate.index = [report.LABEL[i] for i in gate.index]
+gate.columns = ["caught before the workflow", "P(catch) sample only (mixed 5)", "P(catch) pre-flight + mixed 5",
+                "time wasted s, sample only", "time wasted s, pre-flight + sample", "time wasted s, no validation"]
+print("Sample check alone vs pre-flight gate + sample check (1 bad well):")
+display(gate.round(2))
+""")
+
+md(r"""
+## 4. After the agent: is the reason given the true reason?
+
+Every blocked output comes with the failed checks. Their reasons are compared with the true causes of the error (what was
+planted and what the agent did: wrong unit, null code left, wrong curve, shifted picks, flat zone, cropped interval).
+""")
+
+code(r"""
+display(report.reason_table(ep))
+""")
+
+md(r"""
+## 5. Which errors matter most: the easy-to-miss ones
+
+For one bad well among the population: how often the error makes the agent's output wrong, whether it is visible before the
+workflow, whether the validation layer sees it, and how many wells must be sampled for a 90 % chance of catching it.
+""")
+
+code(r"""
+display(report.easy_to_miss(fine, ep))
+print("Wells needed for a 90 % chance of catching 1 bad well ('never' = the check misses some outputs of this error):")
+display(report.samples_needed(fine, 0.9, 1))
+""")
+
+md(r"""
+## 6. The agent on one well, and over all episodes
+
+Tools (each call is checked before it runs): `get_well_header`, `get_depth_summary`, `get_curve_summary`, `harmonize_well`,
+`get_marker_picks`, `submit_well`. The agent chooses the depth unit, the null codes, the curve mapping and the interval.
+""")
+
+code(r"""
+WELL, FAULT = "0504510170", "curve_swap" if (ep.fault == "curve_swap").any() else "unit_mix"
 if RUN_LIVE:
     from evagent.agent import run_well_episode
     from evagent.experiment import evaluate
     res = run_well_episode(backend, world_well(WELL, FAULT), keep_transcript=True)
     rec = evaluate(res, world_well(WELL, FAULT))
-    for m in res["transcript"][2:]:
-        if m["role"] == "assistant":
-            print("AGENT:", (m.get("content") or "")[:300], [(c["name"], c["arguments"]) for c in m.get("tool_calls") or []])
-        elif m["role"] == "tool":
-            print("  TOOL ->", m["content"][:300])
 else:
     rec = next(r for r in records if r["well_id"] == WELL and r["fault"] == FAULT)
+print(f"{WELL} with error '{FAULT}'")
 print("tool sequence:", " -> ".join(rec["tool_sequence"]))
 print("agent arguments:", json.dumps(rec["params"]))
 print("agent verdict:", rec["agent_verdict"], rec["submission"])
-print(f"cost: {rec['n_llm_calls']} LLM calls, {rec['prompt_tokens']} prompt + {rec['completion_tokens']} completion tokens, {rec['llm_seconds']:.1f} s")
-print("ground truth (vs oracle):", "WRONG " + str(rec["truth_errors"]) if rec["output_wrong"] else "correct")
+print("ground truth:", ("WRONG, true reasons " + str(rec["root_causes"])) if rec["output_wrong"] else "correct")
+print("validation:", "BLOCKED, reasons given " + str(rec["diagnosed"]) if rec["blocked"] else "passed")
+display(pd.DataFrame(rec["checks"])[["check", "category", "status", "blocking", "detail"]])
+display(report.agent_table(ep).round(2).T)
 """)
 
 md(r"""
-## 3. The validation layer on that well
+## 7. Model comparison
 
-Eight check families, one per bullet of the brief. `fail` + `blocking` stops the run when the well is in the sample.
+Every episode log in `results/` (one per model) on the main metric and on the agent's behaviour.
 """)
 
 code(r"""
-chk = pd.DataFrame(rec["checks"])[["check", "category", "status", "blocking", "detail"]]
-display(chk)
-print("blocked:", rec["blocked"])
+if len(LOGS) < 2:
+    print("only one model so far:", [p.name for p in LOGS])
+else:
+    comp, agent = {}, {}
+    for p in LOGS:
+        e = episodes_frame(reevaluate(EpisodeStore(p).load()))
+        m = e.model.iloc[0]
+        f = C.RESULTS_DIR / C.model_tag(m) / "montecarlo_planted.csv"
+        r = pd.read_csv(f) if f.exists() else monte_carlo(e, reps=200, faults=FAULTS + [MIXED])[0]
+        comp[m] = report.metric_by_n(r, 1).loc[["random", "anomaly", "mixed", "theory: random, perfect check"]]
+        agent[m] = report.agent_table(e)[["agent output correct", "validation sensitivity", "agent self-report sensitivity",
+                                          "LLM calls / well", "LLM s / well", "submitted"]].T
+    print("Chance of catching the error vs wells sampled (1 bad well), per model:")
+    display(pd.concat(comp))
+    display(pd.concat(agent, axis=1).round(2))
 """)
 
 md(r"""
-## 4. The agent over all episodes (44 wells x 6 conditions)
+## 8. Planner agent: the LLM chooses the sample, the validation layer checks the plan
 
-*Validation sensitivity* = share of wrong agent outputs that the validation layer blocks; *false positive* = share of
-correct outputs it blocks. The agent's own `submit_well` verdict is a second detector ("self-report").
-""")
-
-code(r"""
-t = report.agent_table(ep)
-display(t.round(2).T)
-display(report.error_breakdown(ep))
-""")
-
-md(r"""
-## 5. Sampling: does checking the agent on a few wells stop a faulty full run?
-
-Worker episodes are independent per well, so each simulated world is assembled from the stored episodes: K wells carry a
-planted fault (placed anywhere, or all in one area), the others are clean. A sample is drawn with each strategy and
-size; the run stops if the validation layer blocks any sampled well. **Detection rate = P(stop | the full run would deliver
-at least one wrong well)**. If the agent fixes a planted fault, that world is not faulty (the panel title then shows how
-often the run is actually wrong).
-
-First the "planted" population: wells where the agent already fails on clean data are left out, so only planted faults are
-measured (as in pilot v2). The dashed line is the theory curve for random sampling with a perfect check.
-""")
-
-code(r"""
-res_p, pop_p = monte_carlo(ep, reps=REPS, exclude_natural=True)
-print(f"population: {len(pop_p)} wells (left out: {sorted(set(pool()) - set(pop_p))})")
-fig = report.plot_detection(res_p, "random")
-for K in (1, 2, 5):
-    print(f"\nP(stop | run wrong), {K} planted bad well(s) placed anywhere")
-    display(report.summary_table(res_p, K))
-""")
-
-code(r"""
-fig = report.plot_detection(res_p, "one_area")
-print("P(stop | run wrong), 5 planted bad wells all in one area")
-display(report.summary_table(res_p, 5, "one_area"))
-""")
-
-md(r"""
-Now the whole pool, including the agent's own errors on clean data. On worlds without planted faults, a stop is either a
-**false alarm** (caused by a correct output) or a **catch of a real agent error**.
-""")
-
-code(r"""
-res_a, pop_a = monte_carlo(ep, reps=REPS, exclude_natural=False)
-print("false alarms (stop caused by a correct output):")
-display(report.false_alarm_table(res_a))
-print("P(stop caused by a real agent error), no planted fault:")
-display(report.false_alarm_table(res_a, "p_catch_agent_error"))
-fig = report.plot_tradeoff(res_p, n_bad=2)
-""")
-
-md(r"""
-## 6. End-to-end protocol: scenarios A-D with the real agent
-
-As in the first notebook (A: no check, clean; B: check, clean; C: no check, faulty; D: check, faulty), but now the agent
-prepares every well, the faulty world has 20 % of the wells with a random planted fault, the check runs on a stratified sample of
-5 wells, and the downstream step is the GP marker propagation on 9 held-out wells. Averages over 20 random worlds.
-Costs are the measured LLM costs of the stored episodes.
-""")
-
-code(r"""
-fx = report.protocol_factorial(store, MODEL, seeds=range(20))
-display(report.factorial_summary(fx))
-""")
-
-md(r"""
-## 7. Planner agent: the LLM chooses the sample, the validation layer checks the plan
-
-The planner sees only the cheap dataset summary and a budget. Its plan (strategy, sample size, per-well tool order) is
-validated (known tools, required order, data inspected before harmonisation, strategy and size within budget). A rejected
-plan goes back to the planner with the failed checks, and it may resubmit (up to 3 attempts). The accepted plan then
-**drives** the protocol. In replay mode the stored plan is used and worker episodes come from the log; in live mode the
-per-well steps are also passed to the worker.
+A rejected plan goes back to the planner with the failed checks (up to 3 attempts); the accepted plan drives the protocol.
 """)
 
 code(r"""
 wells = list(pool())
-faulty_world = demo_world()                      # 9 of 44 wells carry one of the five planted faults
-print("planted:", {w: f for w, f in faulty_world.items() if f != "none"})
-cost = {"LLM calls": round(ep.n_llm_calls.mean(), 1), "tokens": int(ep.total_tokens.mean()), "seconds": round(ep.llm_seconds.mean(), 1)}
-summary = dataset_summary(faulty_world, cost)
-plan_file = C.RESULTS_DIR / f"planner_{MODEL}.json"
+faulty_world = demo_world()
+plan_file = C.RESULTS_DIR / f"planner_{C.model_tag(MODEL)}.json"
 check = lambda p: validate_plan(p, TOOL_NAMES, set(SAMPLERS), len(wells), 10)
 if RUN_LIVE:
     from evagent.agent import run_planner
-    out = run_planner(backend, summary, budget_wells=10, validate=check)
+    cost = {"LLM calls": round(ep.n_llm_calls.mean(), 1), "seconds": round(ep.wall_seconds.mean(), 1)}
+    out = run_planner(backend, dataset_summary(faulty_world, cost), budget_wells=10, validate=check)
     plan_file.write_text(json.dumps({k: v for k, v in out.items() if k != "transcript"}, indent=1))
-out = json.loads(plan_file.read_text())
-display(pd.DataFrame([{"attempt": i + 1, "accepted": a["accepted"], "strategy": a["plan"]["sampling_strategy"],
-                       "size": a["plan"]["sample_size"], "per-well steps": " -> ".join(a["plan"]["per_well_steps"]),
-                       "failed checks": "; ".join(c["detail"] for c in a["checks"] if c["status"] == "fail")}
-                      for i, a in enumerate(out["attempts"])]))
-plan = out["plan"]
-print("rationale:", plan.get("rationale"))
-print(f"planner cost: {out['n_llm_calls']} LLM calls, {out['prompt_tokens'] + out['completion_tokens']} tokens")
-r = run_protocol(faulty_world, strategy=plan["sampling_strategy"], n=int(plan["sample_size"]), validate_first=True,
-                 store=store, model_name=MODEL, plan=plan, backend=backend,
-                 index={store.key(x): x for x in records})
-print("gate:", r["gate"])
-print("cost of the check:", r["sample_cost"], "| full run would cost", int(ep[ep.fault == 'none'].total_tokens.sum()), "tokens")
+if plan_file.exists():
+    out = json.loads(plan_file.read_text())
+    display(pd.DataFrame([{"attempt": i + 1, "accepted": a["accepted"], "strategy": a["plan"]["sampling_strategy"],
+                           "size": a["plan"]["sample_size"], "per-well steps": " -> ".join(a["plan"]["per_well_steps"]),
+                           "failed checks": "; ".join(c["detail"] for c in a["checks"] if c["status"] == "fail")}
+                          for i, a in enumerate(out["attempts"])]))
+else:
+    print("no stored plan; run scripts/run_planner.py")
 """)
 
 md(r"""
-## 8. Reproducibility: the same episodes with sampling (temperature 0.7, two seeds)
-
-15 wells x 4 conditions were run again with temperature 0.7 and compared with the greedy run above. Agreement on the gate
-decision matters most: if it changes from run to run, a single validation pass cannot be trusted.
+## 9. Reproducibility (temperature 0.7, two seeds, 15 wells x 4 conditions)
 """)
 
 code(r"""
-rep_file = C.RESULTS_DIR / f"episodes_{MODEL}_T0.7.jsonl"
+rep_file = C.RESULTS_DIR / f"episodes_{C.model_tag(MODEL)}_T0.7.jsonl"
 if rep_file.exists():
-    ep_rep = episodes_frame(reevaluate(EpisodeStore(rep_file).load()))
-    display(report.reproducibility_table(ep, ep_rep).round(2))
+    display(report.reproducibility_table(ep, episodes_frame(reevaluate(EpisodeStore(rep_file).load()))).round(2))
 else:
-    print("no repeated run stored; create it with scripts/run_episodes.py --temperature 0.7 --rep 1 --out", rep_file)
+    print("no repeated run stored for", MODEL)
 """)
 
 md(r"""
-## 9. Findings (stored run, Qwen3-4B-Instruct-2507)
+## 10. Findings
 
-1. **The agent cannot be trusted to judge itself.** Its own `submit_well` verdict flags 0-9 % of its wrong outputs. The
-   validation layer blocks 100 % of them (68 % for the +3000 ft pick shift), with no false positive on a correct output.
-2. **A 4 B agent fixes some faults and silently fails others.** It maps vendor mnemonics (98 % correct) and usually
-   handles the null code (91 %), but never notices metres read as feet (0 %), and it makes a real error on one untouched
-   file (density mapped to the density correction `DENC`). Only the output check reveals this.
-3. **Sampling strategy.** Random, stratified and systematic sampling follow the theory curve. Boundary-focused sampling is
-   worse than random. Anomaly-aware sampling catches almost every error that is *visible in the file* with 3-5 wells, but
-   never samples the well where the agent fails on a normal-looking file. **Mixed** (half anomaly, half random) keeps most of
-   the anomaly gain from 5 wells on and still catches agent errors on normal files (it is weak with 3 wells).
-4. **H1 (areas):** stratified sampling helps a little only when the bad wells sit in one area. **H3 (rare errors):** one bad
-   well among 44 is caught by random sampling with probability about n/44. **H4 (cheap checks):** the cheap check on every
-   well flags no clean well and 70-100 % of the planted file faults. It cannot see agent errors.
-5. **Protocol A-D.** With 20 % faulty wells and a stratified sample of 5, the check stops 60 % of the faulty runs. That
-   halves the LLM cost and cuts the wrong wells delivered from 6.0 to 2.4 per run. The GP error barely moves
-   (about 1,500 ft either way), so "wrong wells delivered" is the outcome to report.
-6. **Plans need checking too.** The planner's first plan read picks before harmonising, and its "fix" dropped every
-   inspection step. Plan validation with feedback reached a sound plan on the third attempt.
-7. **Validate under the decoding settings of the full run.** With temperature 0.7 the agent takes the `DRHO` decoy in
-   40 % of alias episodes (0 % greedy). Gate decisions agree in 87 % of repeats.
-
-Every number is in `results/Qwen3-4B-Instruct-2507/` (CSV + PNG), produced by `python scripts/analyze.py`.
+See `README.md` (section *Results*); every table and figure is in `results/<model>/` (`results.md` collects them).
 """)
 
 nb = {"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},

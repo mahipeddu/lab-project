@@ -1,0 +1,6 @@
+run,stopped,reasons,agent_wells,llm_calls,time_used_s,stopwatch_s,wrong_delivered,time_saved_s,time_saved_pct,replayed_time_used_s,replayed_stopped
+C: no check,False,[],44,373,332.9,333.5,8,-0.0,-0.0,334.2,False
+D: mixed 5,True,['depth_unit'],3,24,24.5,24.5,0,308.4,92.6,24.4,True
+D: anomaly 5,True,['depth_unit'],3,24,24.5,24.5,0,308.4,92.6,24.4,True
+D: stratified 5,True,['missing_values'],3,24,20.7,20.7,0,312.2,93.8,20.8,True
+D: random 5,False,[],44,373,333.8,334.0,8,-0.9,-0.3,334.3,False

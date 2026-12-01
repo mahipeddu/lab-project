@@ -1,0 +1,7 @@
+,random,stratified,systematic,boundary,anomaly,mixed,run wrong
+flat-lined GR zone,0.22,0.19,0.24,0.21,1.0,1.0,1.0
+curve names swapped (GR <-> RHOB),0.24,0.22,0.24,0.25,1.0,1.0,1.0
+depth shift (+3000 ft),0.17,0.15,0.18,0.15,0.71,0.71,1.0
+several error types at once,0.22,0.19,0.22,0.22,0.94,0.94,0.81
+vendor curve names + decoy,0.27,0.26,0.21,0.2,1.0,1.0,0.88
+metres read as feet,0.22,0.22,0.2,0.21,1.0,1.0,1.0

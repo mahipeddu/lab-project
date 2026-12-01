@@ -1,7 +1,0 @@
-condition,episodes,agent output correct,validation sensitivity,validation false-positive,agent self-report sensitivity,agent self-report false-positive,cheap check flags (raw file),pilot check flags (header STOP),LLM calls / well,tokens / well,LLM s / well,invalid tool calls / well,submitted
-none,44,0.9772727272727273,1.0,0.0,0.0,0.0,0.0,0.18181818181818182,0.0,1.0,0.0,0.0,1.0
-depth_offset,44,0.0,0.7272727272727273,,0.0,,0.7045454545454546,0.7727272727272727,0.0,1.0,0.0,0.0,1.0
-unit_mix,44,0.0,1.0,,0.0,,1.0,0.18181818181818182,0.0,1.0,0.0,0.0,1.0
-null_sentinel,44,0.0,1.0,,0.0,,1.0,0.18181818181818182,0.0,1.0,0.0,0.0,1.0
-mnemonic_alias,44,0.0,1.0,,0.0,,1.0,0.18181818181818182,0.0,1.0,0.0,0.0,1.0
-bad_zone,44,0.0,1.0,,0.0,,1.0,0.18181818181818182,0.0,1.0,0.0,0.0,1.0

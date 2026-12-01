@@ -244,7 +244,7 @@ def compare_to_oracle(agent: Harmonized | None, oracle: Harmonized) -> dict:
     o0, o1 = oracle.top_ft, oracle.bottom_ft
     a0, a1 = agent.top_ft, agent.bottom_ft
     overlap = max(0.0, min(a1, o1) - max(a0, o0)) / max(o1 - o0, 1e-6)
-    if overlap < C.INTERVAL_MIN_OVERLAP or (a1 - a0) > 1.5 * (o1 - o0):
+    if overlap < C.INTERVAL_MIN_OVERLAP:                 # data lost; a wider interval only adds depths without data
         errors.append(f"interval(overlap={overlap:.2f})")
     # marker picks
     apk = dict(agent.picks)
@@ -273,6 +273,49 @@ def compare_to_oracle(agent: Harmonized | None, oracle: Harmonized) -> dict:
         if both.sum() < (1 - C.COVERAGE_LOSS) * np.isfinite(ov).sum():
             errors.append(f"coverage:{fam}")
     return {"output_wrong": bool(errors), "errors": errors}
+
+
+FAULT_REASON = {"depth_offset": "depth_shift", "unit_mix": "unit", "null_sentinel": "null_code",
+                "mnemonic_alias": "curve_name", "curve_swap": "curve_name", "bad_zone": "flat_zone"}
+
+
+def root_causes(fault: str, agent: Harmonized | None, oracle: Harmonized, errors: list) -> list:
+    """True reasons why an agent output is wrong (same labels as validation.REASONS), from what was planted and
+    what the agent did. Empty list = the output is correct."""
+    if agent is None:
+        return ["agent_tool"]
+    if not errors:
+        return []
+    causes = set()
+    if fault == "depth_offset":
+        causes.add("depth_shift")
+    if fault == "bad_zone":
+        causes.add("flat_zone")
+    unit_wrong = (fault == "unit_mix") != (agent.params.get("depth_unit") == "m")
+    if unit_wrong:
+        causes.add("unit")
+    if any(v is not None and (v <= C.SENTINEL_LIMIT).any() for v in agent.curves.values()):
+        causes.add("null_code")
+    if not unit_wrong:                                   # with the right depth, a value mismatch means the wrong curve
+        for fam, ov in oracle.curves.items():
+            if ov is None or (fam == "GR" and fault == "bad_zone"):
+                continue
+            av = agent.curves.get(fam)
+            if av is None:
+                causes.add("curve_name")
+                continue
+            a = np.where(av > C.SENTINEL_LIMIT, av, np.nan)
+            a_on_o = _lookup(agent.depth_ft, a, oracle.depth_ft)
+            both = np.isfinite(ov) & np.isfinite(a_on_o)
+            tol = C.FAMILIES[fam]["tol"]
+            mism = int((np.abs(a_on_o[both] - ov[both]) > np.maximum(tol, 0.05 * np.abs(ov[both]))).sum())
+            if mism > max(C.MISMATCH_ABS, C.MISMATCH_REL * np.isfinite(ov).sum()):
+                causes.add("curve_name")
+        if any(e.startswith("interval") for e in errors):
+            causes.add("interval")
+    if not causes:
+        causes.add("missing_data")
+    return sorted(causes)
 
 
 def summarize_harmonized(h: Harmonized) -> dict:

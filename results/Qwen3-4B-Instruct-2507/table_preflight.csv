@@ -1,0 +1,8 @@
+error,wells,flagged before the workflow,reason given,reason correct,wrong agent outputs,of which not flagged before (left for the sample check)
+clean file,44,0.0,-,,1,1
+depth shift (+3000 ft),44,0.7045454545454546,depth_shift (31),1.0,44,13
+metres read as feet,44,1.0,unit (44),1.0,44,0
+null code in data,44,1.0,null_code (44),1.0,4,0
+vendor curve names + decoy,44,1.0,curve_name (44),1.0,1,0
+flat-lined GR zone,44,1.0,flat_zone (44),1.0,44,0
+curve names swapped (GR <-> RHOB),44,1.0,curve_name (44),1.0,44,0

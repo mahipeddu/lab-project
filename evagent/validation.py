@@ -68,8 +68,8 @@ def check_tool_args(name: str, args: dict, well: Well, known_tools: set) -> list
         errs.append(f"well_id '{wid}' is not the well of this task ({well.well_id})")
     if name == "get_curve_summary":
         mn = args.get("mnemonic")
-        if mn not in well.curves:
-            errs.append(f"mnemonic '{mn}' not in this well; curves: {sorted(well.curves)}")
+        if not isinstance(mn, str) or mn not in well.curves:
+            errs.append(f"mnemonic '{mn}' not in this well (one mnemonic string); curves: {sorted(well.curves)}")
     if name == "harmonize_well":
         if str(args.get("depth_unit", "")).lower() not in ("ft", "m"):
             errs.append("depth_unit must be 'ft' or 'm'")
@@ -83,6 +83,8 @@ def check_tool_args(name: str, args: dict, well: Well, known_tools: set) -> list
             for fam, mn in cmap.items():
                 if fam not in C.FAMILIES:
                     errs.append(f"curve_map key '{fam}' is not one of {list(C.FAMILIES)}")
+                elif mn is not None and not isinstance(mn, str):
+                    errs.append(f"curve_map[{fam}] must be one mnemonic string or null, got {type(mn).__name__} {mn!r}")
                 elif mn not in (None, "", "null") and mn not in well.curves:
                     errs.append(f"curve_map[{fam}] = '{mn}' does not exist; curves: {sorted(well.curves)}")
             if not cmap.get("GR"):
@@ -98,7 +100,9 @@ def check_tool_args(name: str, args: dict, well: Well, known_tools: set) -> list
 
 # ------------------------------------------------------------------------ per-well checks
 def _longest_flat_ft(v: np.ndarray, step: float) -> float:
-    ok = np.isfinite(v)
+    """Longest run of identical consecutive measurements. Null codes are not measurements: a block of -999.25 is
+    missing data (reported by the null-code checks), not a flat-lined tool."""
+    ok = np.isfinite(v) & (v > C.SENTINEL_LIMIT)
     if ok.sum() < 2:
         return 0.0
     same = np.r_[False, (np.diff(v) == 0) & ok[1:] & ok[:-1]]
@@ -262,6 +266,17 @@ def cheap_profile(well: Well, regional_ref: dict | None = None) -> dict:
     below_hdr = float(np.mean([d > stop + C.DEPTH_TOL_FT for d in picks])) if picks and stop is not None else 0.0
     dev = [abs(d - regional_ref[m]) for m, d in well.tops if regional_ref and m in regional_ref]
     std_present = sum(any(m in well.curves for m in c) for c in (("GR_CLEAN", "GR"), ("RHOB_CLEAN", "RHOB"), ("NEUT_CLEAN", "NEUT")))
+    # curve names that do not match their values: a curve whose unit says gamma ray / density / neutron must have a
+    # median in that family's range (density corrections DENC/DRHO share the density unit but are not densities)
+    mismatched = []
+    for m, v in well.curves.items():
+        fam = _unit_family(well.units.get(m, ""))
+        if fam is None or m in CORRECTION_CURVES:
+            continue
+        fin = v[np.isfinite(v) & (v > C.SENTINEL_LIMIT)]
+        lo, hi = C.FAMILIES[fam]["typical"]
+        if len(fin) > 0.05 * len(v) and not lo <= float(np.median(fin)) <= hi:
+            mismatched.append(m)
     prof = {
         "well_id": well.well_id, "x_utm": well.x_utm, "y_utm": well.y_utm,
         "idx_top_ft": top, "idx_bottom_ft": bot, "n_picks": len(picks),
@@ -271,28 +286,88 @@ def cheap_profile(well: Well, regional_ref: dict | None = None) -> dict:
         "n_sentinel": n_sent, "gr_flat_ft": flat, "std_families": std_present,
         "picks_below_idx": below_idx, "picks_below_hdr": below_hdr,
         "pick_dev_ft": float(np.median(dev)) if dev else 0.0,
+        "name_value_mismatch": len(mismatched), "mismatched_curves": ",".join(mismatched),
         "curve_set": ",".join(sorted(m for m in well.curves if not m.endswith("_CLEAN"))),
     }
     prof["cheap_flag_pilot"] = below_hdr > C.MAX_PICKS_BELOW_FRAC             # exact rule of pilot v2
-    prof["cheap_flag"] = bool(                                                # extended cheap check
-        below_idx > C.MAX_PICKS_BELOW_FRAC
-        or (md and not C.MD_RATIO_RANGE[0] <= prof["md_ratio"] <= C.MD_RATIO_RANGE[1])
-        or n_sent > 0 or flat > C.MAX_FLAT_RUN_FT or std_present == 0)
+    prof["preflight_reasons"] = preflight_reasons(prof)
+    prof["cheap_flag"] = bool(prof["preflight_reasons"])                      # extended cheap check, before the workflow
     return prof
 
 
-ANOMALY_FEATURES = ["md_ratio", "sentinel", "gr_flat", "picks_below", "pick_dev", "missing_families", "header_odd"]
+CORRECTION_CURVES = {"DENC", "DRHO"}
+
+# Reasons attached to every detection, before the workflow (pre-flight) and after the agent (validation layer).
+REASONS = {
+    "depth_shift": "marker picks below the bottom of the log: picks shifted in depth?",
+    "unit": "log bottom disagrees with MAX_MD or non-standard step: depth stored in metres but read as feet?",
+    "null_code": "null codes (e.g. -999.25) left in the data: header NULL does not match the data?",
+    "flat_zone": "gamma ray constant over a long interval: tool failure / bad zone?",
+    "curve_name": "curve names do not match their values, or a standard curve is missing/mismapped",
+    "interval": "the chosen depth interval drops most of the log",
+    "missing_data": "too little valid data in the interval",
+    "agent_tool": "the agent produced no usable output (tool calls failed)",
+}
+
+
+def preflight_reasons(prof: dict) -> list:
+    """Errors visible in the raw file before the workflow starts (no LLM)."""
+    r = []
+    if prof["picks_below_idx"] > C.MAX_PICKS_BELOW_FRAC:
+        r.append("depth_shift")
+    md = prof["md_ratio"]
+    if np.isfinite(md) and not C.MD_RATIO_RANGE[0] <= md <= C.MD_RATIO_RANGE[1]:
+        r.append("unit")
+    if prof["n_sentinel"] > 0:
+        r.append("null_code")
+    if prof["gr_flat_ft"] > C.MAX_FLAT_RUN_FT:
+        r.append("flat_zone")
+    if prof["std_families"] == 0 or prof["name_value_mismatch"] > 0:
+        r.append("curve_name")
+    return r
+
+
+def diagnose(checks: list) -> list:
+    """Reasons for a blocked agent output, read from the failed checks of the validation layer."""
+    r = []
+    for c in checks:
+        if c["status"] != "fail":
+            continue
+        name, detail = c["check"], c["detail"]
+        if name == "depth_unit":
+            r.append("unit")
+        elif name == "marker_picks":
+            r.append("depth_shift")
+        elif name in ("curve_family", "schema"):
+            r.append("curve_name")
+        elif name == "depth_index":
+            r.append("interval")
+        elif name == "tool_calls":
+            r.append("agent_tool")
+        elif name == "missing_values":
+            if "null-code" in detail:
+                r.append("null_code")
+            if "flat" in detail:
+                r.append("flat_zone")
+            if "valid on" in detail:
+                r.append("missing_data")
+    return sorted(set(r))
+
+
+ANOMALY_FEATURES = ["md_ratio", "sentinel", "gr_flat", "picks_below", "pick_dev", "missing_families", "header_odd",
+                    "name_mismatch"]
 
 
 def anomaly_features(prof: dict) -> np.ndarray:
     md = prof["md_ratio"] if np.isfinite(prof["md_ratio"]) else 1.0
     return np.array([abs(np.log(max(md, 1e-3))), float(prof["n_sentinel"] > 0), prof["gr_flat_ft"], prof["picks_below_idx"],
-                     prof["pick_dev_ft"], 3 - prof["std_families"], float(prof["hdr_placeholder"]) + float(prof["hdr_reversed"])])
+                     prof["pick_dev_ft"], 3 - prof["std_families"], float(prof["hdr_placeholder"]) + float(prof["hdr_reversed"]),
+                     float(prof.get("name_value_mismatch", 0))])
 
 
 # smallest meaningful spread of each feature, so that a feature that is constant in most wells
 # still gives a large score to the one well where it moves
-ANOMALY_MIN_SCALE = np.array([0.05, 0.5, 10.0, 0.05, 500.0, 0.5, 0.5])
+ANOMALY_MIN_SCALE = np.array([0.05, 0.5, 10.0, 0.05, 500.0, 0.5, 0.5, 0.5])
 
 
 def scores_from_features(F: np.ndarray) -> np.ndarray:

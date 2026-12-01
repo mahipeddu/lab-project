@@ -1,0 +1,6 @@
+error,wrong outputs,caught,reason correct,all true reasons named,true reasons,reasons given
+depth shift (+3000 ft),44,31,1.0,1.0,depth_shift (44),depth_shift (31)
+metres read as feet,44,44,1.0,1.0,unit (44),unit (44)
+vendor curve names + decoy,38,38,1.0,1.0,curve_name (38),curve_name (38)
+flat-lined GR zone,44,44,1.0,1.0,flat_zone (44),flat_zone (44)
+curve names swapped (GR <-> RHOB),44,44,1.0,0.8863636363636364,"curve_name (44), interval (7)","curve_name (44), interval (2)"
