@@ -157,14 +157,222 @@ We set the thresholds on the untouched wells, so that **no clean well is flagged
 
 ---
 
-## 4. The models
+## 4. How it is implemented
 
-| model | why | speed |
+### 4.1 Software and hardware
+
+| layer | what we use | used for |
 |---|---|---|
-| **gpt-oss-20b** (OpenAI, open weights, Apache-2.0) | built for tool use; fits on our 16 GB RTX 5080 (about 13 GB) | 6.4 s per well |
-| **Qwen3-4B-Instruct** | small, already on the machine, runs without a server | 7.6 s per well |
+| machine | NVIDIA RTX 5080, 16 GB; Linux; Python 3.12.3 | everything runs locally, no cloud API |
+| data | **pandas** 3.0.6, **pyarrow** 26.0.0, **numpy** 2.5.2 | reading the Parquet well files, all the numerical checks |
+| statistics / ML | **scikit-learn** 1.9.1, **scipy** 1.18.1 | Gaussian-process marker propagation, k-means areas for stratified sampling |
+| figures | **matplotlib** 3.11.2 | all plots |
+| model server (gpt-oss-20b) | **Ollama** 0.40.19 (llama.cpp engine) | runs gpt-oss-20b on the GPU behind an OpenAI-compatible web API |
+| in-process model (Qwen3-4B) | **PyTorch** 2.11 (CUDA 12.8) + **Hugging Face transformers** 5.20 | runs Qwen3-4B inside Python, no server |
+| talking to the server | Python standard library (`urllib`) | plain HTTP calls in the OpenAI chat format; no extra SDK |
 
-gpt-oss-20b runs through Ollama, installed on our machine with `scripts/setup_gpt_oss.sh`.
+**We do not use an agent framework** (no LangChain, LlamaIndex, AutoGen or similar). The agent loop is our own, about 60 lines
+of Python. The reasons:
+- we see and log every single model call and tool call;
+- we can measure tokens and seconds exactly;
+- the same code works with any model that speaks the OpenAI chat format (Ollama, llama.cpp, vLLM, a cloud API).
+
+The first pilot notebook used LangChain only to call Gemini once for a plan. That is no longer needed.
+
+### 4.2 The models and how they are called
+
+Both models sit behind one small interface: `chat(messages, tools) → (text, tool calls, tokens used, seconds)`.
+
+| | gpt-oss-20b | Qwen3-4B-Instruct-2507 |
+|---|---|---|
+| what it is | OpenAI open-weight model, 20.9 B parameters, mixture of experts (24 layers, 32 experts, 4 used per token, about 3.6 B active), MXFP4 weights about 13 GB | Alibaba Qwen, 4 B parameters, dense, BF16 weights 8 GB |
+| how it runs | Ollama server on `localhost:11434`, endpoint `/v1/chat/completions` | loaded once in Python with transformers, on the GPU |
+| how tools are passed | standard OpenAI `tools` list (JSON schemas); calls come back in `tool_calls` | the model's chat template inserts the tool schemas; calls come back as `<tool_call>{json}</tool_call>`, which we parse |
+| settings | temperature 0, seed 0, up to 4,096 output tokens, `reasoning_effort = "medium"`, context window 16,384 tokens | greedy decoding (temperature 0), up to 700 new tokens per turn |
+| speed (per well) | 6.4 s | 7.6 s |
+
+The small model sometimes writes a tool call as plain JSON without the tags. The parser accepts it and counts it as a "format
+repair": 183 times in Qwen's 308 runs, never for gpt-oss.
+
+### 4.3 How one agent run works (the agent loop)
+
+This is a "ReAct"-style loop: the model reasons, asks for a tool, reads the result, and repeats.
+
+```
+messages = [ system prompt (the rules), user: "Prepare well 0504510170 for the marker-propagation study." ]
+tools    = [ JSON schemas of the 6 tools ]
+
+repeat (at most 14 turns):
+    reply = model.chat(messages, tools)                      # 1 LLM call (tokens and seconds are recorded)
+    if reply asks for tools:
+        for each tool call:
+            check the arguments              -> refused?  send the error text back to the model
+            run the tool (plain Python)      -> send the result back as JSON text
+        if the tool was submit_well: stop
+    else (text only):
+        first time: send a reminder "continue with a tool call, finish with submit_well"
+        second time: stop
+```
+
+What is saved for every run (one JSON line in `results/episodes_<model>.jsonl`):
+- every tool call, with its arguments and whether it was accepted;
+- the arguments the agent finally chose;
+- its verdict;
+- LLM calls, tokens and seconds;
+- the validation result with its reasons;
+- the comparison with the correct answer.
+
+Because the agent's choices are saved, its output can be **rebuilt and re-checked later without calling the model again**. That
+is how we could fix our checks afterwards and re-score every run in seconds.
+
+### 4.4 The instructions given to the agent (system prompt)
+
+In short, the prompt says:
+- **The goal:** an analysis-ready well with depth in feet, three standard curves (gamma ray, density, neutron porosity),
+  every missing-value code removed, and the interval where the data are.
+- **What often goes wrong in real files:**
+  - the header can be wrong;
+  - the missing-value code in the data can differ from the header;
+  - curve names differ between companies, so decide by unit and values;
+  - typical values are GR 30–200 API, density 2.0–2.8 g/cm³, neutron 0.0–0.5.
+- **The order of the work:** header → depth → curves → harmonise → picks → submit.
+- **How to finish:** submit "ok" or "problem" with the issues.
+
+<details><summary>Full prompt (version "worker-v1")</summary>
+
+```
+You are a petrophysics data-preparation agent working on Colorado well logs.
+Your task: turn ONE raw well into an analysis-ready well for a marker-propagation study, using the tools.
+
+The analysis-ready well must have:
+- depth in feet: call harmonize_well with the unit in which the depth index is STORED in the file; the tool converts.
+- the curve families GR (gamma ray, API), RHOB (bulk density, g/cm3) and NPHI (neutron porosity, v/v); map a family to null if the well has no such curve.
+- every null / missing-value code replaced by NaN: list all codes in null_values.
+- the interval where the logs contain data: omit top_ft/bottom_ft to keep the interval where GR has data, or give them in feet.
+
+Things that go wrong in real files:
+- LAS header values (STRT, STOP, STEP, NULL, DEPTH_UNIT) can be placeholders, swapped (logs recorded bottom-up have a negative STEP) or wrong. MAX_MD_FT and MAX_TVD_FT come from the state well database and are in feet.
+- The null code used in the data can differ from the header NULL. Look at minima and most frequent values.
+- Curve names differ between service companies. Decide by unit and by values: typical medians are GR 30-200 API, RHOB 2.0-2.8 g/cm3, NPHI 0.0-0.5 v/v. Prefer a *_CLEAN curve over its raw twin.
+- Tools and data can fail: long constant stretches, picks outside the logged interval.
+
+Procedure: get_well_header -> get_depth_summary -> get_curve_summary for the candidate curves -> harmonize_well -> get_marker_picks -> submit_well.
+Base every decision on tool outputs. If the harmonized summary or the picks reveal a mistake you can fix, call harmonize_well again.
+Finish with submit_well: verdict "ok" if the well is trustworthy, otherwise "problem" with the issues you could not fix. Keep your messages short.
+```
+</details>
+
+### 4.5 The tools
+
+The tools are plain Python functions (in `evagent/tools.py`). The model sees each one as a JSON schema: name, description
+and arguments. Tools return **facts only** (numbers, lists), never a judgement: judging is the agent's job, and checking the
+agent is the validation layer's job.
+
+| tool | arguments | returns |
+|---|---|---|
+| `get_well_header` | well id | header as written in the file (STRT, STOP, STEP, NULL, depth unit); well depth from the state database (`MAX_MD_FT`, in feet); list of curves with unit and share of valid values |
+| `get_depth_summary` | well id | first and last depth, number of samples, sampling step, whether depth always increases |
+| `get_curve_summary` | well id, one curve name | number of missing values, min, 1 %, median, 99 %, max, the 3 most frequent values, first/last depth with data |
+| `harmonize_well` | depth unit (`ft` or `m`), list of missing-value codes, curve map {GR, RHOB, NPHI → curve name or null}, optional top/bottom depth | builds the prepared well: multiplies depths by 3.28084 if metres, replaces the missing codes by NaN, renames the chosen curves, crops the depth range; returns a summary (interval, step, min/median/max of each curve) |
+| `get_marker_picks` | well id | each formation top in feet, and whether it is inside, above or below the prepared interval |
+| `submit_well` | verdict (`ok` / `problem`), list of issues | ends the run |
+
+**Argument checks before every call:**
+- the tool must exist and the well id must be the right one;
+- a curve name must be one string that exists in the well;
+- the unit must be `ft` or `m`, and the missing-value codes must be numbers;
+- gamma ray must be mapped, and top must be above bottom.
+
+A refused call returns an error message to the agent, which can try again. Refused calls are counted: 48 for gpt-oss, 92 for
+Qwen (mostly asking for the curve "NPHI", which is a family name, not a curve).
+
+### 4.6 A real example from the logs
+
+gpt-oss-20b, well 0504510170, with **curve names swapped** (the gamma-ray data are stored under the name `RHOB_CLEAN`, the
+density data under `GR_CLEAN`):
+
+| # | tool call by the agent | what it learned |
+|---|---|---|
+| 1 | `get_well_header` | depth 97–9,288 ft, unit FT, NULL −999.25; curves `GR_CLEAN` (GAPI), `RHOB_CLEAN` (G/C3), … |
+| 2 | `get_depth_summary` | 0.5 ft step, increasing |
+| 3–8 | `get_curve_summary` for `GR_CLEAN`, `RHOB_CLEAN`, `NEUT_CLEAN`, `GR`, `RHOB`, `NEUT` | **`GR_CLEAN` median 2.55** (a density value, not gamma ray); **`RHOB_CLEAN` median 97.6** (a gamma-ray value) |
+| 9 | `harmonize_well(unit FT, nulls [−999.25], GR → GR_CLEAN, RHOB → RHOB_CLEAN, NPHI → NEUT_CLEAN, 103–9,266.5 ft)` | it trusted the **names**, although it had just seen the values |
+| 10 | `get_marker_picks` | 18 picks inside the interval |
+| 11 | `submit_well(verdict "ok")` | it believes the well is fine |
+
+Validation layer: check `curve_family` failed ("GR median 2.55 outside 15–300 API"), so the well is **blocked**. The reason
+given is `curve_name`, which is the true cause. The run cost 11 LLM calls, 24,596 prompt + 786 output tokens, and 5.2 s.
+
+On the clean version of the same well, the agent made the same 11 calls and the same curve choices, and there they are correct.
+The agent follows the procedure well; it simply trusts curve names over the values it has just read.
+
+### 4.7 The planner agent
+
+The planner uses the same loop, with one tool: `submit_plan(sampling strategy, sample size, list of per-well steps, rationale)`.
+It receives the cheap statistics of the dataset (no AI needed for those) and a budget (at most 10 wells).
+
+The plan is checked:
+- the tools exist;
+- the required order (header → harmonise → picks → submit);
+- data are inspected before harmonising;
+- the strategy and size are within the budget.
+
+A rejected plan is sent back with the reasons, up to 3 attempts. The accepted plan decides how the sample is drawn.
+
+### 4.8 Checks, correct answers and reasons (plain Python, no AI)
+
+| piece | function | what it does |
+|---|---|---|
+| quick file checks (before the workflow) | `cheap_profile()`, `preflight_reasons()` | the 5 checks of section 3.4 on the raw file, with their reasons |
+| validation layer (after the agent) | `validate_well()`, `diagnose()` | the 8 check families on the prepared well; blocking failures, with reasons |
+| stop / go decision | `gate()` | stop when a sampled well has a blocking failure |
+| correct answer ("oracle") | `oracle_harmonize()` | the same `harmonize` function run with the right arguments on the untouched well |
+| is the agent's output wrong? | `compare_to_oracle()` | interval keeps ≥ 90 % of the data; every pick within 10 ft; curve values agree on all but max(20 samples, 0.5 %) |
+| why is it wrong? | `root_causes()` | the true reasons: what was planted plus what the agent did (wrong unit, code left, wrong curve, …) |
+
+All thresholds are in one file, `evagent/config.py`, and were set on the untouched wells.
+
+### 4.9 The experiment pipeline
+
+```
+run_episodes.py      agent on every well x condition  ->  episodes_<model>.jsonl  (308 lines per model, resumable)
+        |
+reevaluate()         re-score every stored run with the current checks (no AI call)
+        |
+monte_carlo()        500 simulated datasets per setting: choose bad wells, draw the sample with each strategy,
+        |            go through it in the strategy's order, stop at the first blocked well;
+        |            time = measured seconds of each processed well + 0.07 s quick checks + downstream step
+        |
+analyze.py           tables (CSV), figures (PNG), results.md        compare_models.py   both models side by side
+run_live_protocol.py one faulty dataset run for real with a stopwatch (no replay), to confirm the replayed times
+```
+
+Other methods inside:
+- **Downstream analysis.** A Gaussian-process model (scikit-learn: constant × RBF kernel + white noise, with 3 rounds of
+  outlier masking, taken from the first notebook) predicts the marker depths of 9 held-out wells.
+- **Areas for stratified sampling.** k-means with 3 clusters on the well coordinates.
+- **Oddness score for anomaly sampling.** For each of 8 file statistics, how far a well is above the median, in robust units
+  (median absolute deviation). The scores are clipped and summed.
+- **Statistics.** The textbook catch probability `1 − C(N−K, n)/C(N, n)` (Python `math.comb`), and Wilson 95 % intervals for
+  the detection rates.
+
+### 4.10 Code map
+
+| file | lines | what it contains |
+|---|---|---|
+| `evagent/config.py` | 65 | paths, every threshold, agent limits (14 turns, prompt version) |
+| `evagent/data.py` | 346 | reading wells, the LAS-like view, `harmonize`, the oracle, the comparison and the true reasons |
+| `evagent/faults.py` | 109 | the 6 planted errors |
+| `evagent/tools.py` | 156 | the 6 agent tools, their JSON schemas, the argument check and the call log |
+| `evagent/llm.py` | 167 | the two model back-ends (OpenAI-compatible server, in-process transformers) and the tool-call parser |
+| `evagent/agent.py` | 130 | the agent loop, the worker prompt, the planner and its repair loop |
+| `evagent/validation.py` | 383 | the quick file checks, the validation layer, the reasons, the plan checks, the oddness score |
+| `evagent/sampling.py` | 144 | the 6 sampling strategies, coverage, the textbook formula |
+| `evagent/pipeline.py` | 64 | Gaussian-process marker propagation |
+| `evagent/experiment.py` | 472 | storing runs, re-scoring, the Monte Carlo, the end-to-end protocol |
+| `evagent/report.py` | 443 | all tables and figures |
+| `scripts/*.py` | ~880 | command-line tools (run, analyse, live test, compare, planner, notebook) |
+| `tests/test_core.py` | 119 | tests with a "perfect" and a "naive" scripted agent |
 
 ---
 
