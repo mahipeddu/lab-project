@@ -8,6 +8,7 @@ On clean wells both must be correct and pass (no false alarm).
 """
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from evagent.data import FAULT_REASON, _num, compare_to_oracle, harmonize, oracl
 from evagent.experiment import clean_well, oracle, pool, regional_reference, world_well  # noqa: E402
 from evagent.faults import ALIASES, FAULTS  # noqa: E402
 from evagent.sampling import SAMPLERS, build_context, hyper_baseline  # noqa: E402
+from evagent.tools import WellToolkit  # noqa: E402
 from evagent.validation import anomaly_scores, cheap_profile, diagnose, validate_well  # noqa: E402
 
 FIXABLE = {"unit_mix", "null_sentinel", "mnemonic_alias", "curve_swap"}
@@ -111,8 +113,31 @@ def test_samplers():
     assert abs(hyper_baseline(31, 5, 10) - 0.88) < 0.01      # value quoted in the November update
 
 
+def test_malformed_tool_calls():
+    """Bad arguments from the model must come back as an error message, never crash the run
+    (gpt-oss once sent a list as a curve name and stopped a 308-episode run)."""
+    w = clean_well(pool()[0])
+    tk = WellToolkit(w)
+    bad = [
+        ("harmonize_well", {"well_id": w.well_id, "depth_unit": "ft", "null_values": [-999.25],
+                            "curve_map": {"GR": ["GR", "GR_CLEAN"], "RHOB": None, "NPHI": None}}),
+        ("get_curve_summary", {"well_id": w.well_id, "mnemonic": ["GR"]}),
+        ("get_curve_summary", {"well_id": w.well_id, "mnemonic": "NOT_A_CURVE"}),
+        ("get_marker_picks", {"well_id": w.well_id}),            # before harmonize_well
+        ("no_such_tool", {}),
+        ("get_well_header", '{"well_id": broken json'),
+    ]
+    for name, args in bad:
+        out = json.loads(tk.call(name, args))
+        assert "error" in out, (name, args, out)
+    assert tk.n_invalid == len(bad)
+    assert all(not e["ok"] for e in tk.log)
+    assert tk.harmonized is None and tk.submission is None
+
+
 if __name__ == "__main__":
     test_pool()
+    test_malformed_tool_calls()
     test_samplers()
     test_perfect_agent()
     test_naive_agent()
